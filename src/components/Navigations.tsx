@@ -52,7 +52,6 @@ import {
   Security,
   Assessment,
   Description,
-  ListAlt,
   Tune,
   Book,
   Check,
@@ -244,7 +243,7 @@ const menuItems = {
         { text: "Reconciliation", icon: <Description />, path: "/reports/reconciliation" },
         { text: "Reservation", icon: <BookmarkBorder />, path: "/reports/reservation" },
         { text: "Adjustment", icon: <Tune />, path: "/reports/adjustment" },
-        { text: "Count", icon: <ListAlt />, path: "/reports/count" },
+        // { text: "Count", icon: <ListAlt />, path: "/reports/count" },
         ...(SIDEBAR_VISIBILITY.showCustomReport
           ? [{ text: "Custom", icon: <Assessment />, path: "/reports/custom" }]
           : []),
@@ -585,7 +584,8 @@ export default function ModernNavigation({ children }: NavigationProps) {
         )}
       </DrawerHeader>
 
-      <Box sx={{ overflowX: 'hidden', overflowY: 'auto', py: 1.5, flex: 1, minHeight: 0,
+      <Box sx={{
+        overflowX: 'hidden', overflowY: 'auto', py: 1.5, flex: 1, minHeight: 0,
         '&::-webkit-scrollbar': { width: 6 },
         '&::-webkit-scrollbar-thumb': { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 3 },
         '&::-webkit-scrollbar-track': { backgroundColor: 'transparent' },
@@ -767,13 +767,13 @@ export default function ModernNavigation({ children }: NavigationProps) {
           minHeight: '100vh',
           bgcolor:
             location.pathname === '/assigned-counters' ||
-            location.pathname === '/assigned-checkers' ||
-            location.pathname === '/locations' ||
-            location.pathname === '/users' ||
-            location.pathname === '/teams' ||
-            location.pathname === '/items' ||
-            location.pathname === '/stock-available' ||
-            location.pathname === '/profile'
+              location.pathname === '/assigned-checkers' ||
+              location.pathname === '/locations' ||
+              location.pathname === '/users' ||
+              location.pathname === '/teams' ||
+              location.pathname === '/items' ||
+              location.pathname === '/stock-available' ||
+              location.pathname === '/profile'
               ? '#e8eef4'
               : 'background.default',
           transition: theme => theme.transitions.create(['width', 'margin', 'background-color'], {
@@ -825,37 +825,37 @@ export default function ModernNavigation({ children }: NavigationProps) {
           );
           if (visibleSwitchRoles.length <= 1) return null;
           return (
-          <>
-            <Divider sx={{ my: 1 }} />
-            <Box sx={{ px: 2, py: 0.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-              <SwapHoriz sx={{ fontSize: 16, color: 'text.secondary' }} />
-              <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', letterSpacing: 0.4 }}>
-                SWITCH ROLE
-              </Typography>
-            </Box>
-            {visibleSwitchRoles.map((roleOption) => (
-              <MenuItem
-                key={roleOption}
-                onClick={() => handleRoleSwitch(roleOption)}
-                selected={roleOption === role}
-                sx={{
-                  justifyContent: 'space-between',
-                  fontWeight: roleOption === role ? 600 : 400,
-                  bgcolor: roleOption === role
-                    ? (theme) => alpha(theme.palette.primary.main, 0.08)
-                    : 'transparent',
-                }}
-              >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                  {getRoleIcon(roleOption)}
-                  <Typography variant="body2">{roleOption}</Typography>
-                </Box>
-                {roleOption === role && (
-                  <Check fontSize="small" color="primary" />
-                )}
-              </MenuItem>
-            ))}
-          </>
+            <>
+              <Divider sx={{ my: 1 }} />
+              <Box sx={{ px: 2, py: 0.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                <SwapHoriz sx={{ fontSize: 16, color: 'text.secondary' }} />
+                <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary', letterSpacing: 0.4 }}>
+                  SWITCH ROLE
+                </Typography>
+              </Box>
+              {visibleSwitchRoles.map((roleOption) => (
+                <MenuItem
+                  key={roleOption}
+                  onClick={() => handleRoleSwitch(roleOption)}
+                  selected={roleOption === role}
+                  sx={{
+                    justifyContent: 'space-between',
+                    fontWeight: roleOption === role ? 600 : 400,
+                    bgcolor: roleOption === role
+                      ? (theme) => alpha(theme.palette.primary.main, 0.08)
+                      : 'transparent',
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    {getRoleIcon(roleOption)}
+                    <Typography variant="body2">{roleOption}</Typography>
+                  </Box>
+                  {roleOption === role && (
+                    <Check fontSize="small" color="primary" />
+                  )}
+                </MenuItem>
+              ))}
+            </>
           );
         })()}
         <Divider sx={{ my: 1 }} />

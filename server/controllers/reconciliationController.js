@@ -831,7 +831,7 @@ exports.saveReconciliationWithComparison = async (req, res) => {
         if (!status) {
           status = countedQty === 0 ? 'Not Counted' :
             variance === 0 ? 'Matched' :
-            variance > 0 ? 'Overcount' : 'Undercount';
+              variance > 0 ? 'Overcount' : 'Undercount';
         }
       } else {
         // checker_data was passed but didn't match this item
@@ -2116,15 +2116,16 @@ exports.getReconciliationReportByAll = async (req, res) => {
           ) AS CountTons,
 
           ROUND(
-              (
-                  (
-                      SUM((item->>'weight')::numeric)
-                      / NULLIF(SUM((item->>'system_qty')::numeric), 0)
-                  ) * SUM((item->>'counted_qty')::numeric)
-              )
-              - SUM((item->>'weight')::numeric),
-              3
-          ) AS VarTons,
+    SUM((item->>'weight')::numeric)
+    -
+    (
+        (
+            SUM((item->>'weight')::numeric)
+            / NULLIF(SUM((item->>'system_qty')::numeric), 0)
+        ) * SUM((item->>'counted_qty')::numeric)
+    ),
+    3
+) AS VarTons,
 
           ROUND(SUM(COALESCE((item->>'prd_ohd_mat_cst')::numeric, 0)), 3) AS prd_ohd_mat_cst,
           ROUND(SUM(COALESCE((item->>'prd_ohd_mat_val')::numeric, 0)), 3) AS prd_ohd_mat_val,
@@ -2251,15 +2252,16 @@ exports.getReconciliationReport = async (req, res) => {
               3
           ) AS CountTons,
         ROUND(
-              (
-                  (
-                      SUM((item->>'weight')::numeric)
-                      / NULLIF(SUM((item->>'system_qty')::numeric), 0)
-                  ) * SUM((item->>'counted_qty')::numeric)
-              )
-              - SUM((item->>'weight')::numeric),
-              3
-          ) AS VarTons,
+    SUM((item->>'weight')::numeric)
+    -
+    (
+        (
+            SUM((item->>'weight')::numeric)
+            / NULLIF(SUM((item->>'system_qty')::numeric), 0)
+        ) * SUM((item->>'counted_qty')::numeric)
+    ),
+    3
+) AS VarTons,
           ROUND(SUM(COALESCE((item->>'prd_ohd_mat_cst')::numeric, 0)), 3) AS prd_ohd_mat_cst,
           ROUND(SUM(COALESCE((item->>'prd_ohd_mat_val')::numeric, 0)), 3) AS prd_ohd_mat_val,
           STRING_AGG(DISTINCT NULLIF(TRIM(item->>'page_number'), ''), ', ')   AS page_number,
