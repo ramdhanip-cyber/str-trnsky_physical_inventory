@@ -380,6 +380,7 @@ const LocationManagement: React.FC = () => {
 
     try {
       setCreateLoading(true);
+      setError(null);
       await servicesAPI.createLocation({
         location_desc: locationDesc,
         branch: null,
@@ -391,7 +392,9 @@ const LocationManagement: React.FC = () => {
       await fetchLocations();
     } catch (error) {
       console.error("Error creating location:", error);
-      setError("Failed to create location");
+      const apiMessage =
+        (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(apiMessage || "Failed to create location");
     } finally {
       setCreateLoading(false);
     }

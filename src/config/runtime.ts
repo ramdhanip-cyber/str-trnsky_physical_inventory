@@ -1,8 +1,8 @@
-export type RuntimeEnvironment = 'SANDBOX' | 'LIVE' | 'DEVELOPMENT';
+export type RuntimeEnvironment = 'SANDBOX' | 'LIVE' | 'TEST';
 
 export const ENV_PORTS: Record<RuntimeEnvironment, string> = {
   LIVE: '5312',
-  DEVELOPMENT: '5314',
+  TEST: '5314',
   SANDBOX: '5310',
 };
 
@@ -13,8 +13,8 @@ export const getRuntimeEnvironment = (): RuntimeEnvironment => {
     return 'LIVE';
   }
 
-  if (port === ENV_PORTS.DEVELOPMENT) {
-    return 'DEVELOPMENT';
+  if (port === ENV_PORTS.TEST) {
+    return 'TEST';
   }
 
   return 'SANDBOX';
@@ -32,7 +32,7 @@ export const getEnvironmentChipColors = (environment: RuntimeEnvironment) => {
     };
   }
 
-  if (environment === 'DEVELOPMENT') {
+  if (environment === 'TEST') {
     return {
       color: '#90CAF9',
       backgroundColor: 'rgba(33,150,243,0.22)',

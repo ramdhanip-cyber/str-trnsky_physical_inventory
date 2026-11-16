@@ -171,7 +171,13 @@ export const servicesAPI = {
   getMillByHeat: (params: unknown) => api.get('/services/mill-by-heat', { params }),
   getHeat: (params: unknown) => api.get('/services/heat', { params }),
   getRemarks: () => api.get('/services/remarks'),
-  getProductByTag: (tagNumber: string) => api.get('/services/product-by-tag', { params: { tag_number: tagNumber } }),
+  getProductByTag: (tagNumber: string, warehouse?: string) =>
+    api.get('/services/product-by-tag', {
+      params: {
+        tag_number: tagNumber,
+        ...(warehouse ? { warehouse } : {}),
+      },
+    }),
   checkDimensionSegment: (params: unknown) => api.get('/services/check-dimension-segment', { params }),
   
   // Dashboard
