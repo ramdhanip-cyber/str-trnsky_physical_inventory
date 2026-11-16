@@ -262,6 +262,7 @@ interface Transaction {
   count_type: CountType;
   qty: number;
   counted_by: number;
+  user_name?: string;
   team_id: number;
   location_id: number;
   section_id: number;
@@ -1321,9 +1322,14 @@ const CounterPage: React.FC<CounterPageProps> = ({
       setSnackbar({ open: true, message: 'Please enter System Tag No', severity: 'error' });
       return;
     }
+    const warehouse = locationData?.warehouse?.trim();
+    if (!warehouse) {
+      setSnackbar({ open: true, message: 'Location warehouse is not available yet. Please wait and try again.', severity: 'error' });
+      return;
+    }
     setAttLoading((prev) => ({ ...prev, tagFetch: true }));
     try {
-      const response = await servicesAPI.getProductByTag(tag);
+      const response = await servicesAPI.getProductByTag(tag, warehouse);
       if (response.data?.multiple && response.data?.Records?.length) {
         setTagFetchTarget('attachment');
         setTagRecordsList(response.data.Records);
@@ -1773,9 +1779,14 @@ const CounterPage: React.FC<CounterPageProps> = ({
       setSnackbar({ open: true, message: 'Please enter System Tag No', severity: 'error' });
       return;
     }
+    const warehouse = locationData?.warehouse?.trim();
+    if (!warehouse) {
+      setSnackbar({ open: true, message: 'Location warehouse is not available yet. Please wait and try again.', severity: 'error' });
+      return;
+    }
     setLoading(prev => ({ ...prev, tagFetch: true }));
     try {
-      const response = await servicesAPI.getProductByTag(tag);
+      const response = await servicesAPI.getProductByTag(tag, warehouse);
       if (response.data?.multiple && response.data?.Records?.length) {
         setTagFetchTarget('main');
         setTagRecordsList(response.data.Records);

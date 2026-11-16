@@ -352,12 +352,13 @@ exports.deleteUser = async (req, res) => {
 
 exports.addLocation = async (req, res) => {
     try {
-      const { location_desc, warehouse, branch } = req.body;
+      const { location_desc, warehouse } = req.body;
       if (!location_desc || !warehouse) {
         return res.status(400).json({ message: "Location description and warehouse are required" });
       }
 
-      const newLocation = await createLocation(location_desc, warehouse, branch ?? null);
+      // Branch is intentionally always null for this app
+      const newLocation = await createLocation(location_desc, warehouse, null);
       res.status(201).json(newLocation);
     } catch (error) {
       res.status(500).json({ message: "Error creating location", error });

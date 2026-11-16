@@ -1,7 +1,6 @@
--- Allow branch to be null when creating inventory locations (warehouse-only flow)
--- Use star.st_locations if your tables live in the star schema (common in production).
+-- Branch is always null for Star Phy Inv locations.
+-- Live/sandbox DBs that made branch NOT NULL will reject create location.
+-- Run once on the target PostgreSQL database.
+
 ALTER TABLE star.st_locations
   ALTER COLUMN branch DROP NOT NULL;
-
--- If tables are in public instead, run:
--- ALTER TABLE st_locations ALTER COLUMN branch DROP NOT NULL;

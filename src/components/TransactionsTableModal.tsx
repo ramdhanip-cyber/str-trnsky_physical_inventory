@@ -77,6 +77,7 @@ interface Transaction {
   count_type: CountType;
   qty: number;
   counted_by: number;
+  user_name?: string;
   team_id: number;
   location_id: number;
   section_id: number;
@@ -102,7 +103,7 @@ interface TableModalProps {
   onCompleteLocation: () => Promise<void>;
 }
 
-type ColumnId = "expand" | "tag_no" | "form" | "grade" | "size" | "finish" | "ext_finish" | "width" | "length" | "mill" | "heat" | "count_type" | "type" | "qty" | "remarks" | "ad_cmts" | "page_number" | "serial_number" | "actions";
+type ColumnId = "expand" | "tag_no" | "form" | "grade" | "size" | "finish" | "ext_finish" | "width" | "length" | "mill" | "heat" | "count_type" | "type" | "qty" | "remarks" | "ad_cmts" | "page_number" | "serial_number" | "user_name" | "actions";
 type FilterableField = Exclude<ColumnId, "expand" | "actions">;
 
 interface FieldFilter {
@@ -130,6 +131,7 @@ const COLUMNS: { id: ColumnId; label: string; align?: "left" | "right" | "center
   { id: "ad_cmts", label: "Comments" },
   { id: "page_number", label: "Page" },
   { id: "serial_number", label: "Line #" },
+  { id: "user_name", label: "User Name" },
   { id: "actions", label: "Actions", align: "center", alwaysVisible: true },
 ];
 
@@ -177,6 +179,8 @@ const getTransactionFieldValue = (transaction: Transaction, field: FilterableFie
       return String(transaction.page_number ?? "");
     case "serial_number":
       return String(transaction.serial_number ?? "");
+    case "user_name":
+      return String(transaction.user_name ?? transaction.counted_by ?? "");
     default:
       return "";
   }
@@ -684,6 +688,14 @@ const TransactionsTableModal: React.FC<TableModalProps> = ({
             ) : (
               transaction.serial_number || "-"
             )}
+          </TableCell>
+        );
+      case "user_name":
+        return (
+          <TableCell key="user_name">
+            <Typography variant="body2" fontWeight={500}>
+              {transaction.user_name || String(transaction.counted_by || "-")}
+            </Typography>
           </TableCell>
         );
       case "actions":

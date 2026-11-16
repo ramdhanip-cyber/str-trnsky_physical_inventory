@@ -1192,10 +1192,15 @@ exports.remarksForms = async (req, res) => {
  */
 exports.getProductByTag = async (req, res) => {
   const tagNumber = (req.query.tag_number || "").toString().trim();
+  const warehouse = (req.query.warehouse || "").toString().trim();
   if (!tagNumber) {
     return res.status(400).json({ success: false, error: "tag_number is required" });
   }
+  if (!warehouse) {
+    return res.status(400).json({ success: false, error: "warehouse is required" });
+  }
   const escapedTag = tagNumber.replace(/'/g, "''");
+  const escapedWarehouse = warehouse.replace(/'/g, "''");
   const get = (obj, key) => {
     const k = Object.keys(obj || {}).find(kk => kk.toLowerCase() === key.toLowerCase());
     const v = k ? obj[k] : undefined;
@@ -1245,7 +1250,7 @@ exports.getProductByTag = async (req, res) => {
   };
 
   try {
-    const sqlQuery = `SELECT prd_cmpy_id, prd_itm_ctl_no, prd_frm, prd_grd, prd_size, prd_fnsh, prd_ef_svar, prd_wdth, prd_lgth, prd_whs, prd_mill, prd_heat, prd_loc, prd_invt_typ, prd_invt_qlty FROM intprd_rec WHERE prd_tag_no = '${escapedTag}'`;
+    const sqlQuery = `SELECT prd_cmpy_id, prd_itm_ctl_no, prd_frm, prd_grd, prd_size, prd_fnsh, prd_ef_svar, prd_wdth, prd_lgth, prd_whs, prd_mill, prd_heat, prd_loc, prd_invt_typ, prd_invt_qlty FROM intprd_rec WHERE prd_tag_no = '${escapedTag}' AND prd_whs = '${escapedWarehouse}'`;
     const response = { data: await runErpSql(sqlQuery) };
     const rows = Array.isArray(response.data) ? response.data : (response.data?.Data || response.data?.data || []);
     if (!rows || rows.length === 0) {
@@ -1507,6 +1512,7 @@ exports.GetTransactionsByTeam = async (req, res) => {
         t.count_type as "count_type",
         t.qty as qty,
         t.counted_by,
+        COALESCE(u.full_name, u.user_name, t.counted_by::text) AS user_name,
         t.team_id,
         t.location_id,
         t.section_id,
@@ -1527,8 +1533,9 @@ exports.GetTransactionsByTeam = async (req, res) => {
         ) as bundles
       FROM transactions t
       LEFT JOIN bundles b ON t.transaction_id = b.transaction_id
+      LEFT JOIN st_users u ON t.counted_by = u.user_id
       WHERE t.team_id = $1 and t.section_id = $2 and t.role = 'Counter'
-      GROUP BY t.transaction_id
+      GROUP BY t.transaction_id, u.full_name, u.user_name
       ORDER BY t.created_at DESC
     `;
     /*bundle_id*/
@@ -1543,6 +1550,7 @@ exports.GetTransactionsByTeam = async (req, res) => {
       location_id: parseInt(row.location_id),
       section_id: parseInt(row.section_id),
       counted_by: parseInt(row.counted_by),
+      user_name: row.user_name || '',
       bundles: row.bundles.map(b => ({
         ...b,
         num_of_bundle: parseInt(b.num_of_bundle),
