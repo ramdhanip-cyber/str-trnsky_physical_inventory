@@ -243,11 +243,15 @@ const AssignedChecker = () => {
   };
 
   const getCompletedCount = (location: LocationSummary) =>
-    location.count_completed + location.completed + location.assigned_checker;
+    // COUNT(*) from Postgres arrives as strings; coerce so we add numbers (not "1"+"0"+"0" => "100")
+    Number(location.count_completed || 0) +
+    Number(location.completed || 0) +
+    Number(location.assigned_checker || 0);
 
   const getProgressPct = (location: LocationSummary) => {
-    if (!location.total_sections) return 0;
-    return Math.min(100, Math.round((getCompletedCount(location) / location.total_sections) * 100));
+    const total = Number(location.total_sections || 0);
+    if (!total) return 0;
+    return Math.min(100, Math.round((getCompletedCount(location) / total) * 100));
   };
 
   const formatDate = (dateString: string) =>
