@@ -4635,22 +4635,33 @@ exports.createBulkSections = async (req, res) => {
 
     const createdSections = [];
     const skippedSections = [];
+    const duplicateInRequest = [];
+    const seenInRequest = new Set();
     
     // Use a transaction to ensure all sections are created or none
     await pool.query('BEGIN');
     
     try {
       for (const section_desc of sections) {
-        if (!section_desc || typeof section_desc !== 'string') {
+        if (section_desc == null || String(section_desc).trim() === '') {
           throw new Error(`Invalid section description: ${section_desc}`);
         }
         
-        // Check if section already exists
-        const trimmedSectionDesc = section_desc.trim();
+        // Check if section already exists (case-insensitive) or is duplicated in this request
+        const trimmedSectionDesc = String(section_desc).trim().replace(/\s+/g, ' ');
+        const requestKey = trimmedSectionDesc.toLowerCase();
         console.log(`Checking if section "${trimmedSectionDesc}" exists for location ${location_id}...`);
+
+        if (seenInRequest.has(requestKey)) {
+          console.log(`Section "${trimmedSectionDesc}" is duplicated in this upload, skipping...`);
+          duplicateInRequest.push(trimmedSectionDesc);
+          skippedSections.push(trimmedSectionDesc);
+          continue;
+        }
+        seenInRequest.add(requestKey);
         
         const existingSection = await pool.query(
-          "SELECT section_id FROM st_sections WHERE location_id = $1 AND section_desc = $2",
+          "SELECT section_id FROM st_sections WHERE location_id = $1 AND LOWER(TRIM(section_desc)) = LOWER($2)",
           [location_id, trimmedSectionDesc]
         );
         
@@ -4664,7 +4675,7 @@ exports.createBulkSections = async (req, res) => {
         
         const newSubLocation = await pool.query(
           "INSERT INTO st_sections (location_id, section_desc) VALUES ($1, $2) RETURNING *",
-          [location_id, section_desc]
+          [location_id, trimmedSectionDesc]
         );
         
         createdSections.push(newSubLocation.rows[0]);
@@ -4677,11 +4688,23 @@ exports.createBulkSections = async (req, res) => {
         sections: createdSections,
         created: createdSections.length,
         skipped: skippedSections.length,
-        skippedSections: skippedSections
+        skippedSections: skippedSections,
+        duplicatesInRequest: duplicateInRequest.length,
+        duplicateSections: duplicateInRequest,
       };
       
       if (skippedSections.length > 0) {
-        response.message += `, ${skippedSections.length} sections already existed`;
+        const existingSkipped = skippedSections.length - duplicateInRequest.length;
+        const parts = [];
+        if (duplicateInRequest.length > 0) {
+          parts.push(`${duplicateInRequest.length} duplicate(s) in upload`);
+        }
+        if (existingSkipped > 0) {
+          parts.push(`${existingSkipped} already existed`);
+        }
+        if (parts.length > 0) {
+          response.message += `, ${parts.join(', ')} skipped`;
+        }
       }
       
       res.status(201).json(response);
