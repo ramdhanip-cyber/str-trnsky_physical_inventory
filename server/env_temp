@@ -1,0 +1,28 @@
+PGUSER=inv_usr
+PGHOST=192.168.254.178
+PGDATABASE=tst_str_inv_cnt_db
+PGPASSWORD=inv_usr
+PGPORT=5432
+
+# PGUSER=tstsky
+# PGHOST=plskycyprus
+# PGDATABASE=tstskydb
+# PGPASSWORD=tstsky
+# PGPORT=14205
+
+
+PORT=5310
+SECRET=b5de17c3b986a0ad8c7d25e9b6bc911ea576eefd07be64afc1f22dc1789f9873acfe367d48f699228967f88efa699d9ef08d9dac02453e85ad8f6c69ff942934
+JWT_SECRET=686110aee2cafaf48b84512813144fad04fe9c8762d028ae855facdf1934d4e8fc79c8a956cdc18f61d9ca346869181576eafb762cb6c9db444ea51eac4c7ccd
+
+OAUTH_CLIENT_ID=30656pqoobb4qntfd9bpevhtiq
+OAUTH_CLIENT_SECRET=1m5rb8vurm8pmu5iheqli91eecqab9pdtavkh8slgtbrvokckeaq
+OAUTH_TOKEN_URL=https://nucorskyline.auth.ca-central-1.amazoncognito.com/oauth2/token
+OAUTH_API_URL=https://skyline.invex.cloud/livsky_LIV/api/sql
+OAUTH_DATABASE=livsky-rep
+
+VITE_API_URL=http://172.28.1.248:5310
+# VITE_API_URL=http://10.60.1.38:5310
+# VITE_API_URL=http://10.50.60.162:5310
+
+ALLOWCORSLIST=["http://localhost:3000", "http://10.60.1.38:5310", "http://10.60.1.38:3000", "http://10.50.60.162:5310"]
