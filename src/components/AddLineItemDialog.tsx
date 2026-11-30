@@ -1093,16 +1093,20 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
     const tag = (tagNo ?? '').toString().trim();
     if (!tag) return;
 
-    const warehouse = locationData?.warehouse?.trim();
-    if (!warehouse) {
-      setError('Location warehouse is not available yet. Please wait and try again.');
+    const resolvedLocationId = location_id || locationId;
+    if (!resolvedLocationId) {
+      setError('Location is required to fetch by tag');
       return;
     }
+    const warehouse = locationData?.warehouse?.trim();
 
     setError(null);
     setLoading(prev => ({ ...prev, sysTag: true }));
     try {
-      const response = await servicesAPI.getProductByTag(tag, warehouse);
+      const response = await servicesAPI.getProductByTag(tag, {
+        warehouse,
+        location_id: resolvedLocationId,
+      });
       if (response.data?.multiple && response.data?.Records?.length) {
         setTagRecordsList(response.data.Records as TagRecord[]);
         setTagRecordsDialogOpen(true);

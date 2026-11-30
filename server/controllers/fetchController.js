@@ -1192,12 +1192,28 @@ exports.remarksForms = async (req, res) => {
  */
 exports.getProductByTag = async (req, res) => {
   const tagNumber = (req.query.tag_number || "").toString().trim();
-  const warehouse = (req.query.warehouse || "").toString().trim();
+  let warehouse = (req.query.warehouse || "").toString().trim();
+  const locationId = (req.query.location_id || "").toString().trim();
   if (!tagNumber) {
     return res.status(400).json({ success: false, error: "tag_number is required" });
   }
+  // Resolve warehouse from st_locations when the counter page only knows the current location
+  if (!warehouse && locationId) {
+    try {
+      const locRes = await pool.query(
+        "SELECT warehouse FROM st_locations WHERE location_id = $1",
+        [locationId]
+      );
+      warehouse = (locRes.rows[0]?.warehouse || "").toString().trim();
+    } catch (lookupErr) {
+      console.error("Error looking up warehouse for location_id:", locationId, lookupErr);
+    }
+  }
   if (!warehouse) {
-    return res.status(400).json({ success: false, error: "warehouse is required" });
+    return res.status(400).json({
+      success: false,
+      error: "warehouse is required (pass warehouse or location_id so it can be read from st_locations)",
+    });
   }
   const escapedTag = tagNumber.replace(/'/g, "''");
   const escapedWarehouse = warehouse.replace(/'/g, "''");
