@@ -1766,9 +1766,12 @@ exports.getLocationSummary = async (req, res) => {
         user_names,
         assigned_at,
         competed_at,
-        CASE 
-          WHEN (count_completed = total_sections OR completed = total_sections OR assigned_checker = total_sections) 
-            AND total_sections > 0 THEN 'Count Completed'
+        -- Align with Inventory / assigned_locations statuses:
+        -- In Progress → Count Completed → Assigned Checker → Completed
+        CASE
+          WHEN total_sections > 0 AND completed = total_sections THEN 'Completed'
+          WHEN total_sections > 0 AND (assigned_checker + completed) = total_sections THEN 'Assigned Checker'
+          WHEN total_sections > 0 AND (count_completed + assigned_checker + completed) = total_sections THEN 'Count Completed'
           ELSE 'In Progress'
         END as overall_status
       FROM location_sections
