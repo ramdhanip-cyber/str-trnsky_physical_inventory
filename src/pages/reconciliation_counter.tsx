@@ -152,6 +152,40 @@ const COMPARE_FIELD_LABELS: Record<string, string> = {
   quality: 'Quality',
 };
 
+/** Prefer counted/Counter Review tags so tag edits carry onto the Reconciliation page. */
+const getDisplayTagNumber = (
+  item: {
+    prd_tag_no?: string | null;
+    tag_no?: string | null;
+    sys_tag_no?: string | null;
+    counted_sys_tag_no?: string | null;
+    system_tag_no?: string | null;
+  },
+  comparison?: {
+    countedItem?: { sys_tag_no?: string; sys_tag_id?: string };
+    combinedItems?: Array<{ sysTagNo?: string }>;
+  } | null
+): string => {
+  const counted = [
+    comparison?.countedItem?.sys_tag_no,
+    comparison?.countedItem?.sys_tag_id,
+    ...(comparison?.combinedItems || []).map((c) => c.sysTagNo),
+    item.counted_sys_tag_no,
+  ]
+    .flatMap((v) => String(v || '').split(','))
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const uniqueCounted = [...new Set(counted)];
+  if (uniqueCounted.length > 0) return uniqueCounted.join(', ');
+  return (
+    item.prd_tag_no ||
+    item.tag_no ||
+    item.sys_tag_no ||
+    item.system_tag_no ||
+    ''
+  ).toString().trim();
+};
+
 // Interface for comparison results
 interface ComparisonResult {
   systemItem: ReconciliationItem;
@@ -277,8 +311,10 @@ const ReconciliationCounterPage: React.FC = () => {
 
   const getReservationForItem = (item: any, comparison?: any): { tagNo: string; data: ReservationData } | null => {
     const tagsToCheck = [
+      item?.counted_sys_tag_no,
       item?.prd_tag_no,
       item?.tag_no,
+      item?.system_tag_no,
       comparison?.countedItem?.sys_tag_no,
       comparison?.countedItem?.sys_tag_id,
       ...((item?.system_combined_items || []).map((sys: any) => sys.sys_tag_no || sys.tag_no || sys.prd_tag_no)),
@@ -1008,7 +1044,9 @@ const ReconciliationCounterPage: React.FC = () => {
     if (searchTerm) {
       const searchLower = searchTerm.toLowerCase();
       filtered = filtered.filter(item => {
-        const tagNo = (item.prd_tag_no || item.tag_no || '').toString().toLowerCase();
+        const itemKey = toComparisonKey(item);
+        const comparison = comparisonMap.get(itemKey);
+        const tagNo = getDisplayTagNumber(item, comparison).toLowerCase();
         const form = (item.form || '').toLowerCase();
         const grade = (item.grade || '').toLowerCase();
         const mill = (item.mill || '').toLowerCase();
@@ -1028,8 +1066,15 @@ const ReconciliationCounterPage: React.FC = () => {
     if (filterTagNumber) {
       const tagFilter = String(filterTagNumber).trim();
       filtered = filtered.filter(item => {
-        const itemTag = String(item.prd_tag_no || item.tag_no || '').trim();
-        return itemTag === tagFilter;
+        const itemKey = toComparisonKey(item);
+        const comparison = comparisonMap.get(itemKey);
+        const itemTag = getDisplayTagNumber(item, comparison);
+        // Match either full display string or any individual tag in a comma-separated list
+        if (itemTag === tagFilter) return true;
+        return itemTag
+          .split(',')
+          .map((t) => t.trim())
+          .includes(tagFilter);
       });
     }
     if (filterForm) {
@@ -1365,8 +1410,24 @@ const ReconciliationCounterPage: React.FC = () => {
           // Convert sections Map to Array
           const sectionsArray = Array.from(countedData.sections.values());
 
+          const aggregatedCountedTags = [...new Set(
+            [
+              countedData.item.sys_tag_no,
+              countedData.item.sys_tag_id,
+              ...countedData.combinedItems.map((c) => c.sysTagNo),
+            ]
+              .flatMap((v) => String(v || '').split(','))
+              .map((s) => s.trim())
+              .filter(Boolean)
+          )].join(', ') || undefined;
+
           results.push({
-            systemItem,
+            // Do not rewrite prd_tag_no here — comparisonMap keys depend on it when Tag is compared.
+            // counted_sys_tag_no + getDisplayTagNumber surface Counter Review tag edits.
+            systemItem: {
+              ...systemItem,
+              counted_sys_tag_no: aggregatedCountedTags || systemItem.counted_sys_tag_no || null,
+            },
             countedItem: {
               form: countedData.item.form,
               grade: countedData.item.grade,
@@ -1381,7 +1442,7 @@ const ReconciliationCounterPage: React.FC = () => {
               type: countedData.item.type,
               remarks: countedData.item.remarks,
               quantity: countedQty,
-              sys_tag_no: countedData.item.sys_tag_no || countedData.item.sys_tag_id,
+              sys_tag_no: aggregatedCountedTags || countedData.item.sys_tag_no || countedData.item.sys_tag_id,
               sys_tag_id: countedData.item.sys_tag_id
             },
             systemQuantity: systemQty,
@@ -1516,10 +1577,22 @@ const ReconciliationCounterPage: React.FC = () => {
           // Convert sections Map to Array
           const sectionsArray = Array.from(countedData.sections.values());
 
+          const orphanCountedTags = [...new Set(
+            [
+              countedData.item.sys_tag_no,
+              countedData.item.sys_tag_id,
+              ...countedData.combinedItems.map((c) => c.sysTagNo),
+            ]
+              .flatMap((v) => String(v || '').split(','))
+              .map((s) => s.trim())
+              .filter(Boolean)
+          )].join(', ') || undefined;
+
           results.push({
             systemItem: {
-              prd_tag_no: countedData.item.sys_tag_no || countedData.item.sys_tag_id,
-              tag_no: countedData.item.sys_tag_no || countedData.item.sys_tag_id,
+              prd_tag_no: orphanCountedTags || countedData.item.sys_tag_no || countedData.item.sys_tag_id,
+              tag_no: orphanCountedTags || countedData.item.sys_tag_no || countedData.item.sys_tag_id,
+              counted_sys_tag_no: orphanCountedTags || null,
               form: countedData.item.form,
               grade: countedData.item.grade,
               size: countedData.item.size,
@@ -1547,7 +1620,7 @@ const ReconciliationCounterPage: React.FC = () => {
               type: countedData.item.type,
               remarks: countedData.item.remarks,
               quantity: countedData.totalQuantity,
-              sys_tag_no: countedData.item.sys_tag_no || countedData.item.sys_tag_id,
+              sys_tag_no: orphanCountedTags || countedData.item.sys_tag_no || countedData.item.sys_tag_id,
               sys_tag_id: countedData.item.sys_tag_id
             },
             systemQuantity: 0,
@@ -3038,7 +3111,7 @@ const ReconciliationCounterPage: React.FC = () => {
                             )}
                           </Box>
                         </TableCell>
-                        <TableCell>{formatValue(item.prd_tag_no || item.tag_no)}</TableCell>
+                        <TableCell>{formatValue(getDisplayTagNumber(item, comparison))}</TableCell>
                         <TableCell>{formatValue(item.form)}</TableCell>
                         <TableCell>{formatValue(item.grade)}</TableCell>
                         <TableCell>{formatValue(item.size)}</TableCell>

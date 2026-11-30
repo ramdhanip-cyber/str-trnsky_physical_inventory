@@ -39,6 +39,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { servicesAPI } from '../config/api';
 
+type AssignmentStatus = 'In Progress' | 'Count Completed' | 'Assigned Checker' | 'Completed';
+
 interface LocationSummary {
   location_id: number;
   location_name?: string;
@@ -53,8 +55,15 @@ interface LocationSummary {
   assigned_checker: number;
   in_progress: number;
   no_status: number;
-  overall_status: 'In Progress' | 'Count Completed';
+  overall_status: AssignmentStatus;
 }
+
+const ASSIGNMENT_STATUSES: AssignmentStatus[] = [
+  'In Progress',
+  'Count Completed',
+  'Assigned Checker',
+  'Completed',
+];
 
 const BRAND = '#0C2C48';
 const BRAND_MID = '#123a5e';
@@ -117,15 +126,18 @@ const FilterBar = styled(Paper)(() => ({
 const FilterTrack = styled(Box)(() => ({
   display: 'inline-flex',
   flexDirection: 'row',
+  flexWrap: 'wrap',
   alignItems: 'center',
-  height: 40,
+  minHeight: 40,
+  height: 'auto',
   padding: 4,
   gap: 4,
   borderRadius: 12,
   background: SKEU_BG,
   boxShadow: skeuInset(3),
   boxSizing: 'border-box',
-  flexShrink: 0,
+  flexShrink: 1,
+  maxWidth: '100%',
 }));
 
 const FilterSegment = styled('button', {
@@ -194,7 +206,7 @@ const AssignedPage = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'In Progress' | 'Count Completed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | AssignmentStatus>('all');
 
   useEffect(() => {
     fetchAssignedLocations();
@@ -235,6 +247,8 @@ const AssignedPage = () => {
     total: (locationSummaries || []).length,
     inProgress: (locationSummaries || []).filter((l) => l.overall_status === 'In Progress').length,
     countCompleted: (locationSummaries || []).filter((l) => l.overall_status === 'Count Completed').length,
+    assignedChecker: (locationSummaries || []).filter((l) => l.overall_status === 'Assigned Checker').length,
+    completed: (locationSummaries || []).filter((l) => l.overall_status === 'Completed').length,
   };
 
   const handleViewCountReview = (locationId: number) => {
@@ -242,11 +256,15 @@ const AssignedPage = () => {
   };
 
   const getCompletedCount = (location: LocationSummary) =>
-    location.count_completed + location.completed + location.assigned_checker;
+    // COUNT(*) from Postgres arrives as strings; coerce so we add numbers (not "1"+"0"+"0" => "100")
+    Number(location.count_completed || 0) +
+    Number(location.completed || 0) +
+    Number(location.assigned_checker || 0);
 
   const getProgressPct = (location: LocationSummary) => {
-    if (!location.total_sections) return 0;
-    return Math.min(100, Math.round((getCompletedCount(location) / location.total_sections) * 100));
+    const total = Number(location.total_sections || 0);
+    if (!total) return 0;
+    return Math.min(100, Math.round((getCompletedCount(location) / total) * 100));
   };
 
   const formatDate = (dateString: string) =>
@@ -259,11 +277,27 @@ const AssignedPage = () => {
     });
 
   const statusChipSx = (status: string) => {
-    if (status === 'Count Completed') {
+    if (status === 'Completed') {
       return {
         bgcolor: alpha(theme.palette.success.main, 0.12),
         color: theme.palette.success.dark,
         border: `1px solid ${alpha(theme.palette.success.main, 0.3)}`,
+        fontWeight: 700,
+      };
+    }
+    if (status === 'Assigned Checker') {
+      return {
+        bgcolor: alpha(theme.palette.info.main, 0.12),
+        color: theme.palette.info.dark,
+        border: `1px solid ${alpha(theme.palette.info.main, 0.35)}`,
+        fontWeight: 700,
+      };
+    }
+    if (status === 'Count Completed') {
+      return {
+        bgcolor: alpha(BRAND, 0.1),
+        color: BRAND,
+        border: `1px solid ${alpha(BRAND, 0.25)}`,
         fontWeight: 700,
       };
     }
@@ -275,6 +309,9 @@ const AssignedPage = () => {
     };
   };
 
+  const isFullyDoneStatus = (status: string) =>
+    status === 'Count Completed' || status === 'Assigned Checker' || status === 'Completed';
+
   const renderLocationCard = (location: LocationSummary) => {
     const progress = getProgressPct(location);
     const completed = getCompletedCount(location);
@@ -285,7 +322,7 @@ const AssignedPage = () => {
           sx={{
             height: 4,
             background:
-              location.overall_status === 'Count Completed'
+              isFullyDoneStatus(location.overall_status)
                 ? theme.palette.success.main
                 : BRAND_GRADIENT,
           }}
@@ -382,7 +419,7 @@ const AssignedPage = () => {
                   '& .MuiLinearProgress-bar': {
                     borderRadius: 99,
                     background:
-                      location.overall_status === 'Count Completed'
+                      isFullyDoneStatus(location.overall_status)
                         ? theme.palette.success.main
                         : BRAND_GRADIENT,
                   },
@@ -557,81 +594,39 @@ const AssignedPage = () => {
         </HeaderCard>
 
         <Grid container spacing={2.5} sx={{ mb: 3 }}>
-          <Grid item xs={12} sm={4}>
-            <StatCard>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box>
-                  <Typography
-                    variant="h4"
-                    fontWeight={800}
-                    sx={{
-                      color: BRAND,
-                      lineHeight: 1.1,
-                      textShadow: '1px 1px 0 rgba(255,255,255,0.8)',
-                    }}
-                  >
-                    {stats.total}
-                  </Typography>
-                  <Typography variant="body2" sx={{ mt: 0.5, color: alpha(BRAND, 0.55), fontWeight: 700 }}>
-                    Total locations
-                  </Typography>
+          {([
+            { label: 'Total locations', value: stats.total, color: BRAND, icon: <LocationOn /> },
+            { label: 'In Progress', value: stats.inProgress, color: theme.palette.warning.dark, icon: <Pending /> },
+            { label: 'Count Completed', value: stats.countCompleted, color: BRAND, icon: <Layers /> },
+            { label: 'Assigned Checker', value: stats.assignedChecker, color: theme.palette.info.dark, icon: <Assignment /> },
+            { label: 'Completed', value: stats.completed, color: theme.palette.success.dark, icon: <CheckCircle /> },
+          ] as const).map((stat) => (
+            <Grid item xs={12} sm={6} md={4} lg key={stat.label}>
+              <StatCard>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Box>
+                    <Typography
+                      variant="h4"
+                      fontWeight={800}
+                      sx={{
+                        color: stat.color,
+                        lineHeight: 1.1,
+                        textShadow: '1px 1px 0 rgba(255,255,255,0.8)',
+                      }}
+                    >
+                      {stat.value}
+                    </Typography>
+                    <Typography variant="body2" sx={{ mt: 0.5, color: alpha(BRAND, 0.55), fontWeight: 700 }}>
+                      {stat.label}
+                    </Typography>
+                  </Box>
+                  <SkeuIconWell sx={{ color: stat.color }}>
+                    {stat.icon}
+                  </SkeuIconWell>
                 </Box>
-                <SkeuIconWell sx={{ color: BRAND }}>
-                  <LocationOn />
-                </SkeuIconWell>
-              </Box>
-            </StatCard>
-          </Grid>
-          <Grid item xs={12} sm={4}>
-            <StatCard>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box>
-                  <Typography
-                    variant="h4"
-                    fontWeight={800}
-                    sx={{
-                      color: theme.palette.warning.dark,
-                      lineHeight: 1.1,
-                      textShadow: '1px 1px 0 rgba(255,255,255,0.8)',
-                    }}
-                  >
-                    {stats.inProgress}
-                  </Typography>
-                  <Typography variant="body2" sx={{ mt: 0.5, color: alpha(BRAND, 0.55), fontWeight: 700 }}>
-                    In progress
-                  </Typography>
-                </Box>
-                <SkeuIconWell sx={{ color: theme.palette.warning.dark }}>
-                  <Pending />
-                </SkeuIconWell>
-              </Box>
-            </StatCard>
-          </Grid>
-          <Grid item xs={12} sm={4}>
-            <StatCard>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box>
-                  <Typography
-                    variant="h4"
-                    fontWeight={800}
-                    sx={{
-                      color: theme.palette.success.dark,
-                      lineHeight: 1.1,
-                      textShadow: '1px 1px 0 rgba(255,255,255,0.8)',
-                    }}
-                  >
-                    {stats.countCompleted}
-                  </Typography>
-                  <Typography variant="body2" sx={{ mt: 0.5, color: alpha(BRAND, 0.55), fontWeight: 700 }}>
-                    Count completed
-                  </Typography>
-                </Box>
-                <SkeuIconWell sx={{ color: theme.palette.success.dark }}>
-                  <CheckCircle />
-                </SkeuIconWell>
-              </Box>
-            </StatCard>
-          </Grid>
+              </StatCard>
+            </Grid>
+          ))}
         </Grid>
 
         <FilterBar>
@@ -689,8 +684,7 @@ const AssignedPage = () => {
                 {(
                   [
                     { key: 'all', label: 'All' },
-                    { key: 'In Progress', label: 'In Progress' },
-                    { key: 'Count Completed', label: 'Count Completed' },
+                    ...ASSIGNMENT_STATUSES.map((s) => ({ key: s, label: s })),
                   ] as const
                 ).map((status) => (
                   <FilterSegment

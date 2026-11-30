@@ -289,7 +289,9 @@ exports.reconcileInventory = async (req, res) => {
     // Build dynamic counter query – exclude fields from GROUP BY when not in comparison,
     // but still SELECT them via MIN() so values remain visible.
     const counterSelectParts = [
-      includeTagNo ? 't.sys_tag_no' : 'MIN(t.sys_tag_no) as sys_tag_no',
+      // Keep every distinct counted tag when Tag is excluded from compare keys,
+      // so Counter Review tag edits still carry into reconciliation results.
+      includeTagNo ? 't.sys_tag_no' : `STRING_AGG(DISTINCT NULLIF(TRIM(t.sys_tag_no), ''), ', ') as sys_tag_no`,
       't.form',
       't.grade',
       't.size',
@@ -339,7 +341,7 @@ exports.reconcileInventory = async (req, res) => {
     // (checker_sku_item.status = 'Checker Added'). Normal Checker verifies are excluded.
     if (String(transactionRole).toLowerCase() === 'counter') {
       const checkerAddedSelectParts = [
-        includeTagNo ? 't.sys_tag_no' : 'MIN(t.sys_tag_no) as sys_tag_no',
+        includeTagNo ? 't.sys_tag_no' : `STRING_AGG(DISTINCT NULLIF(TRIM(t.sys_tag_no), ''), ', ') as sys_tag_no`,
         't.form',
         't.grade',
         't.size',
@@ -535,11 +537,26 @@ exports.reconcileInventory = async (req, res) => {
       const matchedSerialNumbers = matchedCounted
         ? [...new Set(matchedCounted.flatMap(t => (t.serial_number || '').split(', ').filter(Boolean)))].join(', ')
         : null;
+      // Counted tags from Counter Review (may differ from ERP tag when Tag is excluded from compare)
+      const countedSysTagNo = matchedCounted
+        ? [...new Set(
+            matchedCounted.flatMap((t) =>
+              String(t.sys_tag_no || '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+            )
+          )].join(', ') || null
+        : null;
 
       return {
+        // Keep ERP/system tag on prd_tag_no for stable compare keys; counted_sys_tag_no
+        // carries Counter Review tag edits for Reconciliation display.
         sys_tag_no: item.sys_tag_no,
         tag_no: item.sys_tag_no,
         prd_tag_no: item.sys_tag_no,
+        system_tag_no: item.sys_tag_no || null,
+        counted_sys_tag_no: countedSysTagNo,
         form: item.form,
         grade: item.grade,
         size: item.size,
@@ -592,6 +609,8 @@ exports.reconcileInventory = async (req, res) => {
         sys_tag_no: first.sys_tag_no || null,
         tag_no: first.sys_tag_no || null,
         prd_tag_no: first.sys_tag_no || null,
+        system_tag_no: null,
+        counted_sys_tag_no: first.sys_tag_no || null,
         form: first.form,
         grade: first.grade,
         size: first.size,

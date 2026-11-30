@@ -171,11 +171,14 @@ export const servicesAPI = {
   getMillByHeat: (params: unknown) => api.get('/services/mill-by-heat', { params }),
   getHeat: (params: unknown) => api.get('/services/heat', { params }),
   getRemarks: () => api.get('/services/remarks'),
-  getProductByTag: (tagNumber: string, warehouse?: string) =>
+  getProductByTag: (tagNumber: string, options?: { warehouse?: string; location_id?: string | number }) =>
     api.get('/services/product-by-tag', {
       params: {
         tag_number: tagNumber,
-        ...(warehouse ? { warehouse } : {}),
+        ...(options?.warehouse ? { warehouse: options.warehouse } : {}),
+        ...(options?.location_id != null && options.location_id !== ''
+          ? { location_id: options.location_id }
+          : {}),
       },
     }),
   checkDimensionSegment: (params: unknown) => api.get('/services/check-dimension-segment', { params }),

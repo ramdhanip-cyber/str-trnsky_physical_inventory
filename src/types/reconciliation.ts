@@ -1,6 +1,11 @@
 export interface ReconciliationItem {
   tag_no?: string;
   prd_tag_no?: string;
+  /** ERP/system tag retained when counted tag is preferred for display */
+  system_tag_no?: string | null;
+  /** Tag(s) from counted transactions (Counter Review sys_tag_no) */
+  counted_sys_tag_no?: string | null;
+  sys_tag_no?: string;
   form: string;
   grade: string;
   size: string;

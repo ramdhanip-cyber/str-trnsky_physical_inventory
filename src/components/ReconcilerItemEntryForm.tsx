@@ -828,11 +828,14 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
     }
     setLoading(prev => ({ ...prev, tagFetch: true }));
     try {
-      if (!warehouse) {
-        showNotice('Location warehouse is not available yet. Please wait and try again.', 'error');
+      if (!locationId && !warehouse) {
+        showNotice('Location is required to fetch by tag', 'error');
         return;
       }
-      const response = await servicesAPI.getProductByTag(tag, warehouse);
+      const response = await servicesAPI.getProductByTag(tag, {
+        warehouse,
+        location_id: locationId,
+      });
       if (response.data?.multiple && response.data?.Records?.length) {
         setTagRecordsList(response.data.Records);
         setTagRecordsDialogOpen(true);
