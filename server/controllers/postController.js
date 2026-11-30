@@ -2166,7 +2166,9 @@ exports.updateCounterTransaction = async (req, res) => {
       remarks,
       mill,
       heat,
-      ad_cmts
+      ad_cmts,
+      page_number,
+      serial_number
     } = req.body;
 
     // Get role and user from headers
@@ -2219,14 +2221,17 @@ exports.updateCounterTransaction = async (req, res) => {
         heat = $13,
         ad_cmts = $14,
         remarks = $15,
-        updated_at = $16
+        page_number = $16,
+        serial_number = $17,
+        updated_at = $18
       WHERE transaction_id = $1
       RETURNING transaction_id
     `;
 
     const updateValues = [
       existingTxId, form, type, grade, size, width, finish, ext_finish, length,
-      count_type, qty, mill, heat, ad_cmts, remarks, now
+      count_type, qty, mill, heat, ad_cmts, remarks,
+      page_number || null, serial_number || null, now
     ];
 
     await pool.query(updateQuery, updateValues);
