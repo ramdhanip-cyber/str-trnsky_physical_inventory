@@ -268,6 +268,17 @@ const AssignedChecker = () => {
     return Math.min(100, Math.round((getCompletedCount(location) / total) * 100));
   };
 
+  /** Per-section status counts used to explain the location rollup. */
+  const getSectionStatusBreakdown = (location: LocationSummary) => {
+    const rows: { label: AssignmentStatus; count: number }[] = [
+      { label: 'In Progress', count: Number(location.in_progress || 0) },
+      { label: 'Count Completed', count: Number(location.count_completed || 0) },
+      { label: 'Assigned Checker', count: Number(location.assigned_checker || 0) },
+      { label: 'Completed', count: Number(location.completed || 0) },
+    ];
+    return rows.filter((r) => r.count > 0);
+  };
+
   const formatDate = (dateString: string) =>
     new Date(dateString).toLocaleDateString('en-US', {
       year: 'numeric',
@@ -316,6 +327,7 @@ const AssignedChecker = () => {
   const renderLocationCard = (location: LocationSummary) => {
     const progress = getProgressPct(location);
     const completed = getCompletedCount(location);
+    const sectionBreakdown = getSectionStatusBreakdown(location);
 
     return (
       <LocationCard>
@@ -346,8 +358,7 @@ const AssignedChecker = () => {
                 variant="subtitle1"
                 sx={{ fontWeight: 800, color: BRAND, lineHeight: 1.25, letterSpacing: '-0.01em' }}
                 noWrap
-                title={location.location_name || `Location #${location.location_id}`}
-              >
+                title={location.location_name || `Location #${location.location_id}`}              >
                 {location.location_name || `Location #${location.location_id}`}
               </Typography>
               <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -426,6 +437,18 @@ const AssignedChecker = () => {
                   },
                 }}
               />
+              {sectionBreakdown.length > 0 && (
+                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
+                  {sectionBreakdown.map((row) => (
+                    <Chip
+                      key={row.label}
+                      size="small"
+                      label={`${row.count} ${row.label}`}
+                      sx={{ ...statusChipSx(row.label), height: 22, fontSize: '0.7rem' }}
+                    />
+                  ))}
+                </Stack>
+              )}
             </Box>
 
             {location.competed_at && (
