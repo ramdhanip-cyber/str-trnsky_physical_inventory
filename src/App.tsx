@@ -36,7 +36,7 @@ import StockAvailable from './pages/stockAvailable';
 // import CheckerHomeSky from "./pages/checkerHome_sky";
 import ReconciliationReport from "./pages/reconciliationReport";
 import ReconciliationReportView from "./pages/reconciliationReportView";
-import ReconciliationReportByAllView from "./pages/reconciliationReportByAllView";
+// import ReconciliationReportByAllView from "./pages/reconciliationReportByAllView";
 import ReservationReportView from "./pages/reservationReportView";
 import ReservationReport from "./pages/reservationReport";
 import AdjustmentReport from "./pages/adjustmentReport";
@@ -158,8 +158,8 @@ function App() {
                   <Route path="/reports/reconciliation" element={<ReconciliationReport />} />
                   {/* report page - Form & Size */}
                   <Route path="/reports/reconciliation/view" element={<ReconciliationReportView />} />
-                  {/* report page - By All Fields */}
-                  <Route path="/reports/reconciliation/viewbyall" element={<ReconciliationReportByAllView />} />
+                  {/* report page - By All Fields (hidden) */}
+                  {/* <Route path="/reports/reconciliation/viewbyall" element={<ReconciliationReportByAllView />} /> */}
                   {/* report page - Reservation Report (embedded inside reconciliation page) */}
                   <Route path="/reports/reconciliation/reservationview" element={<ReservationReportView />} />
                   {/* Standalone Reservation Report (accessible from sidebar submenu) */}
