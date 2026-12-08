@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import BarChartIcon from '@mui/icons-material/BarChart';
-import GridViewIcon from '@mui/icons-material/GridView';
+// import GridViewIcon from '@mui/icons-material/GridView';
 import LocationOnIcon from '@mui/icons-material/LocationOn';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
@@ -216,9 +216,9 @@ const ReconciliationRecord: React.FC = () => {
 
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<Location | null>(null);
-  const [selectedLocationByAll, setSelectedLocationByAll] = useState<Location | null>(null);
+  // const [selectedLocationByAll, setSelectedLocationByAll] = useState<Location | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadingByAll, setLoadingByAll] = useState(false);
+  // const [loadingByAll, setLoadingByAll] = useState(false);
   const [fetchingLocs, setFetchingLocs] = useState(false);
 
   const [snackbar, setSnackbar] = useState({
@@ -264,24 +264,25 @@ const ReconciliationRecord: React.FC = () => {
     }
   };
 
-  const handleApiCallByAll = async () => {
-    if (!selectedLocationByAll) {
-      setSnackbar({ open: true, message: 'Please select a Location', severity: 'error' });
-      return;
-    }
-    setLoadingByAll(true);
-    try {
-      const response = await servicesAPI.getReconciliationReportByAll({ location_desc: selectedLocationByAll.location_desc });
-      navigate('/reports/reconciliation/viewbyall', {
-        state: { reportData: response.data.data, locationName: selectedLocationByAll.location_desc }
-      });
-    } catch (error: any) {
-      const errorMsg = error.response?.data?.error || 'Failed to generate report';
-      setSnackbar({ open: true, message: `Error: ${errorMsg}`, severity: 'error' });
-    } finally {
-      setLoadingByAll(false);
-    }
-  };
+  // Hidden — Report by All Fields
+  // const handleApiCallByAll = async () => {
+  //   if (!selectedLocationByAll) {
+  //     setSnackbar({ open: true, message: 'Please select a Location', severity: 'error' });
+  //     return;
+  //   }
+  //   setLoadingByAll(true);
+  //   try {
+  //     const response = await servicesAPI.getReconciliationReportByAll({ location_desc: selectedLocationByAll.location_desc });
+  //     navigate('/reports/reconciliation/viewbyall', {
+  //       state: { reportData: response.data.data, locationName: selectedLocationByAll.location_desc }
+  //     });
+  //   } catch (error: any) {
+  //     const errorMsg = error.response?.data?.error || 'Failed to generate report';
+  //     setSnackbar({ open: true, message: `Error: ${errorMsg}`, severity: 'error' });
+  //   } finally {
+  //     setLoadingByAll(false);
+  //   }
+  // };
 
 
 
@@ -368,7 +369,7 @@ const ReconciliationRecord: React.FC = () => {
             />
           </Box>
 
-          {/* Vertical/Horizontal divider */}
+          {/* Hidden — Report by All Fields
           <Box sx={{
             display: 'flex',
             flexDirection: { xs: 'row', md: 'column' },
@@ -391,7 +392,6 @@ const ReconciliationRecord: React.FC = () => {
             <Box sx={{ flex: 1, width: { xs: '100%', md: '1.5px' }, height: { xs: '1.5px', md: '100%' }, bgcolor: '#cbd5e1', borderRadius: 1 }} />
           </Box>
 
-          {/* Card 2 */}
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <ReportCard
               icon={<GridViewIcon sx={{ fontSize: 24 }} />}
@@ -417,6 +417,7 @@ const ReconciliationRecord: React.FC = () => {
               onGenerate={handleApiCallByAll}
             />
           </Box>
+          */}
 
         </Box>
 
