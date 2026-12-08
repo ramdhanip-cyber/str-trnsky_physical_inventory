@@ -54,7 +54,10 @@ const Sections: React.FC<SectionsProps> = ({
 }) => {
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [cleanedSections, setCleanedSections] = useState<string[]>([]);
-  const [duplicatesRemoved, setDuplicatesRemoved] = useState<number>(0);
+  const [duplicatesInFile, setDuplicatesInFile] = useState<number>(0);
+  const [duplicatesExisting, setDuplicatesExisting] = useState<number>(0);
+  const [duplicateNamesInFile, setDuplicateNamesInFile] = useState<string[]>([]);
+  const [duplicateNamesExisting, setDuplicateNamesExisting] = useState<string[]>([]);
   const [isCreating, setIsCreating] = useState<boolean>(false);
   const [creationSuccess, setCreationSuccess] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,8 +69,66 @@ const Sections: React.FC<SectionsProps> = ({
   const [success, setSuccess] = useState<string | null>(null);
   const [currentExistingSections, setCurrentExistingSections] = useState<string[]>(existingSections || []);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  /** Raw names from the latest Excel parse (before existing-section filter) */
+  const [parsedUploadSections, setParsedUploadSections] = useState<string[]>([]);
 
-  const hasExistingSections = existingSections && existingSections.length > 0;
+  const hasExistingSections = currentExistingSections && currentExistingSections.length > 0;
+
+  const normalizeSectionName = (value: unknown): string =>
+    String(value ?? '')
+      .trim()
+      .replace(/\s+/g, ' ');
+
+  const sectionKey = (value: string): string => normalizeSectionName(value).toLowerCase();
+
+  /** Deduplicate upload rows and drop names that already exist for this location. */
+  const applySectionDuplicateChecks = (
+    rawSections: string[],
+    existing: string[]
+  ): {
+    cleaned: string[];
+    inFileDupCount: number;
+    existingDupCount: number;
+    inFileDupNames: string[];
+    existingDupNames: string[];
+  } => {
+    const existingKeys = new Set(existing.map(sectionKey).filter(Boolean));
+    const seenInFile = new Set<string>();
+    const inFileDupNameSet = new Set<string>();
+    const existingDupNameSet = new Set<string>();
+    const cleaned: string[] = [];
+    let inFileDupCount = 0;
+    let existingDupCount = 0;
+
+    for (const raw of rawSections) {
+      const name = normalizeSectionName(raw);
+      if (!name) continue;
+      const key = sectionKey(name);
+
+      if (seenInFile.has(key)) {
+        inFileDupCount += 1;
+        inFileDupNameSet.add(name);
+        continue;
+      }
+      seenInFile.add(key);
+
+      if (existingKeys.has(key)) {
+        existingDupCount += 1;
+        existingDupNameSet.add(name);
+        continue;
+      }
+
+      cleaned.push(name);
+    }
+
+    return {
+      cleaned,
+      inFileDupCount,
+      existingDupCount,
+      inFileDupNames: [...inFileDupNameSet],
+      existingDupNames: [...existingDupNameSet],
+    };
+  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
@@ -82,11 +143,19 @@ const Sections: React.FC<SectionsProps> = ({
 
     setUploadedFile(file);
     processExcelFile(file);
+    // Allow re-selecting the same file
+    e.target.value = '';
   };
 
   const processExcelFile = (file: File) => {
     setIsProcessing(true);
     setError(null);
+    setDuplicatesInFile(0);
+    setDuplicatesExisting(0);
+    setDuplicateNamesInFile([]);
+    setDuplicateNamesExisting([]);
+    setCleanedSections([]);
+    setParsedUploadSections([]);
 
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -97,25 +166,48 @@ const Sections: React.FC<SectionsProps> = ({
         const worksheet = workbook.Sheets[sheetName];
         const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
-        // Extract sections from the first column
+        // Extract sections from the first column (strings or numbers from Excel)
         const sections: string[] = [];
         jsonData.forEach((row: any) => {
-          if (row[0] && typeof row[0] === 'string') {
-            const section = row[0].toString().trim();
-            if (section) {
-              sections.push(section);
-            }
+          if (row == null || row[0] == null || row[0] === '') return;
+          const section = normalizeSectionName(row[0]);
+          // Skip header-like first cell
+          if (!section) return;
+          if (sectionKey(section) === 'section' || sectionKey(section) === 'section name' || sectionKey(section) === 'section_desc') {
+            return;
           }
+          sections.push(section);
         });
 
-        // Remove duplicates and filter out existing sections
-        const uniqueSections = [...new Set(sections)];
-        const filteredSections = uniqueSections.filter(section => 
-          !existingSections.includes(section)
-        );
+        if (sections.length === 0) {
+          setError('No section names found in the first column of the uploaded file.');
+          setIsProcessing(false);
+          return;
+        }
 
-        setCleanedSections(filteredSections);
-        setDuplicatesRemoved(uniqueSections.length - filteredSections.length);
+        setParsedUploadSections(sections);
+        const result = applySectionDuplicateChecks(sections, currentExistingSections);
+        setCleanedSections(result.cleaned);
+        setDuplicatesInFile(result.inFileDupCount);
+        setDuplicatesExisting(result.existingDupCount);
+        setDuplicateNamesInFile(result.inFileDupNames);
+        setDuplicateNamesExisting(result.existingDupNames);
+
+        if (result.cleaned.length === 0) {
+          const parts: string[] = [];
+          if (result.inFileDupCount > 0) {
+            parts.push(`${result.inFileDupCount} duplicate row(s) within the file`);
+          }
+          if (result.existingDupCount > 0) {
+            parts.push(`${result.existingDupCount} section(s) already exist for this location`);
+          }
+          setError(
+            parts.length > 0
+              ? `No new sections to create. ${parts.join('; ')}.`
+              : 'No valid sections to create after checking for duplicates.'
+          );
+        }
+
         setIsProcessing(false);
       } catch (error) {
         console.error('Error processing Excel file:', error);
@@ -179,14 +271,18 @@ const Sections: React.FC<SectionsProps> = ({
       console.log('Bulk sections created from Excel:', response.data);
       
       // Show detailed success message
-      const { created, skipped } = response.data;
+      const { created, skipped, duplicatesInRequest } = response.data;
       let successMessage = `${created} sections created successfully`;
-      if (skipped > 0) {
-        successMessage += `, ${skipped} sections already existed`;
+      if (duplicatesInRequest > 0) {
+        successMessage += `, ${duplicatesInRequest} duplicate(s) in upload skipped`;
+      }
+      const alreadyExisted = Math.max(0, (skipped || 0) - (duplicatesInRequest || 0));
+      if (alreadyExisted > 0) {
+        successMessage += `, ${alreadyExisted} already existed`;
       }
       
       console.log(successMessage);
-      
+      setSuccess(successMessage);
       setCreationSuccess(true);
       onCreate();
     } catch (error) {
@@ -200,14 +296,22 @@ const Sections: React.FC<SectionsProps> = ({
   const handleRemoveFile = () => {
     setUploadedFile(null);
     setCleanedSections([]);
-    setDuplicatesRemoved(0);
+    setParsedUploadSections([]);
+    setDuplicatesInFile(0);
+    setDuplicatesExisting(0);
+    setDuplicateNamesInFile([]);
+    setDuplicateNamesExisting([]);
     setError(null);
   };
 
   const handleClose = () => {
     setUploadedFile(null);
     setCleanedSections([]);
-    setDuplicatesRemoved(0);
+    setParsedUploadSections([]);
+    setDuplicatesInFile(0);
+    setDuplicatesExisting(0);
+    setDuplicateNamesInFile([]);
+    setDuplicateNamesExisting([]);
     setCreationSuccess(false);
     setError(null);
     setSuccess(null);
@@ -221,7 +325,11 @@ const Sections: React.FC<SectionsProps> = ({
     if (open) {
       setUploadedFile(null);
       setCleanedSections([]);
-      setDuplicatesRemoved(0);
+      setParsedUploadSections([]);
+      setDuplicatesInFile(0);
+      setDuplicatesExisting(0);
+      setDuplicateNamesInFile([]);
+      setDuplicateNamesExisting([]);
       setCreationSuccess(false);
       setError(null);
       setSuccess(null);
@@ -243,10 +351,39 @@ const Sections: React.FC<SectionsProps> = ({
     }
   }, [open]);
 
+  // Re-run duplicate checks once existing sections finish loading (or change)
+  useEffect(() => {
+    if (parsedUploadSections.length === 0) return;
+    const result = applySectionDuplicateChecks(parsedUploadSections, currentExistingSections);
+    setCleanedSections(result.cleaned);
+    setDuplicatesInFile(result.inFileDupCount);
+    setDuplicatesExisting(result.existingDupCount);
+    setDuplicateNamesInFile(result.inFileDupNames);
+    setDuplicateNamesExisting(result.existingDupNames);
+    if (result.cleaned.length === 0 && parsedUploadSections.length > 0) {
+      const parts: string[] = [];
+      if (result.inFileDupCount > 0) {
+        parts.push(`${result.inFileDupCount} duplicate row(s) within the file`);
+      }
+      if (result.existingDupCount > 0) {
+        parts.push(`${result.existingDupCount} section(s) already exist for this location`);
+      }
+      setError(
+        parts.length > 0
+          ? `No new sections to create. ${parts.join('; ')}.`
+          : 'No valid sections to create after checking for duplicates.'
+      );
+    } else if (result.cleaned.length > 0) {
+      setError(null);
+    }
+  }, [currentExistingSections, parsedUploadSections]);
+
   const fetchExistingSections = async () => {
     try {
       const response = await servicesAPI.getSections(location_id);
-      const existingSectionNames = response.data.map((section: any) => section.section_desc);
+      const existingSectionNames = (Array.isArray(response.data) ? response.data : [])
+        .map((section: any) => section.section_desc)
+        .filter(Boolean);
       setCurrentExistingSections(existingSectionNames);
     } catch (error) {
       console.error('Error fetching existing sections:', error);
@@ -274,7 +411,8 @@ const Sections: React.FC<SectionsProps> = ({
 
   const handlePreloadSectionToggle = (section: string) => {
     // Don't allow toggling if the section already exists
-    if (currentExistingSections.includes(section)) {
+    const key = sectionKey(section);
+    if (currentExistingSections.some((s) => sectionKey(s) === key)) {
       return;
     }
     
@@ -429,7 +567,7 @@ const Sections: React.FC<SectionsProps> = ({
       <DialogContent sx={{ px: 2.5, pt: 2.5, pb: 1.5 }}>
         {hasExistingSections && !creationSuccess && (
           <Alert severity="info" sx={{ mb: 2, borderRadius: 1.5 }}>
-            Sections already exist for this location: {existingSections.join(', ')}
+            Sections already exist for this location: {currentExistingSections.join(', ')}
           </Alert>
         )}
 
@@ -572,10 +710,11 @@ const Sections: React.FC<SectionsProps> = ({
                         <Typography variant="body2" fontWeight={700} noWrap sx={{ color: BRAND }}>
                           {uploadedFile.name}
                         </Typography>
-                        {cleanedSections.length > 0 && (
+                        {(cleanedSections.length > 0 || duplicatesInFile > 0 || duplicatesExisting > 0) && (
                           <Typography variant="caption" color="text.secondary">
-                            {cleanedSections.length} unique sections
-                            {duplicatesRemoved > 0 && ` · ${duplicatesRemoved} duplicates removed`}
+                            {cleanedSections.length} new section{cleanedSections.length === 1 ? '' : 's'}
+                            {duplicatesInFile > 0 && ` · ${duplicatesInFile} duplicate row(s) in file`}
+                            {duplicatesExisting > 0 && ` · ${duplicatesExisting} already exist`}
                           </Typography>
                         )}
                       </Box>
@@ -599,6 +738,24 @@ const Sections: React.FC<SectionsProps> = ({
                           Processing file…
                         </Typography>
                       </Stack>
+                    )}
+
+                    {(duplicatesInFile > 0 || duplicatesExisting > 0) && (
+                      <Alert severity="warning" sx={{ mb: cleanedSections.length ? 1.5 : 0, borderRadius: 2 }}>
+                        {duplicatesInFile > 0 && (
+                          <Typography variant="body2" sx={{ mb: duplicatesExisting > 0 ? 0.5 : 0 }}>
+                            Duplicate in upload{duplicateNamesInFile.length ? `: ${duplicateNamesInFile.join(', ')}` : ''}
+                            {' '}({duplicatesInFile} repeated row{duplicatesInFile === 1 ? '' : 's'} skipped)
+                          </Typography>
+                        )}
+                        {duplicatesExisting > 0 && (
+                          <Typography variant="body2">
+                            Already exist for this location
+                            {duplicateNamesExisting.length ? `: ${duplicateNamesExisting.join(', ')}` : ''}
+                            {' '}({duplicatesExisting} skipped)
+                          </Typography>
+                        )}
+                      </Alert>
                     )}
 
                     {cleanedSections.length > 0 && (
@@ -676,7 +833,9 @@ const Sections: React.FC<SectionsProps> = ({
                       preloadSections
                         .filter((section) => section.loc_loc && section.loc_loc.trim() !== '')
                         .map((section, index) => {
-                          const isExisting = currentExistingSections.includes(section.loc_loc);
+                          const isExisting = currentExistingSections.some(
+                            (s) => sectionKey(s) === sectionKey(section.loc_loc)
+                          );
                           const isSelected = selectedPreloadSections.includes(section.loc_loc);
 
                           return (

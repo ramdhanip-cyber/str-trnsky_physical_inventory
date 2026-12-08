@@ -109,6 +109,24 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
 
   // Field navigation refs
   const fieldRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
+  /** When set, cascading mill-reset effects keep this mill instead of forcing '-'. */
+  const millFromTagRef = useRef<string | null>(null);
+
+  const seedMillFromSource = (rawMill: unknown) => {
+    const millVal = (rawMill ?? '').toString().trim();
+    if (!millVal || millVal === '-') {
+      millFromTagRef.current = null;
+      return '-';
+    }
+    millFromTagRef.current = millVal;
+    setMillOptions((prev) => {
+      const next = prev.filter((o) => o !== millVal);
+      next.unshift(millVal);
+      if (!next.includes('-')) next.unshift('-');
+      return next;
+    });
+    return millVal;
+  };
   
   // Field navigation order
   const fieldOrder = [
@@ -919,9 +937,14 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
     } else {
       setHeatOptions([]);
     }
-    
-    // Always set mill to default value when heat changes
-    setFormData(prev => ({ ...prev, mill: '-' }));
+
+    // Reset mill when SKU fields change — unless mill was just applied from tag fetch
+    setFormData((prev) => {
+      if (millFromTagRef.current) {
+        return { ...prev, mill: millFromTagRef.current };
+      }
+      return { ...prev, mill: '-' };
+    });
   }, [formData.form, formData.grade, formData.size, formData.finish, formData.extendedFinish, formData.width, formData.length]);
 
   // Fetch mill options when heat changes (based on heat and location)
@@ -938,9 +961,20 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
         "het_mill" // fieldName
       );
     } else {
-      setMillOptions([]);
-      // Clear mill field when heat is empty, but preserve default value
-      setFormData(prev => ({ ...prev, mill: '-' }));
+      const preserved = millFromTagRef.current;
+      if (preserved && preserved !== '-') {
+        setMillOptions((prev) => {
+          const next = prev.filter((o) => o !== preserved);
+          next.unshift(preserved);
+          if (!next.includes('-')) next.unshift('-');
+          return next;
+        });
+        setFormData((prev) => ({ ...prev, mill: preserved }));
+        millFromTagRef.current = null;
+      } else {
+        setMillOptions([]);
+        setFormData((prev) => ({ ...prev, mill: '-' }));
+      }
     }
   }, [formData.heat, locationId]);
 
@@ -1065,6 +1099,8 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
       lenStr = totalInches.toFixed(4); // keep 0 as "0.0000"
     }
 
+    const millVal = seedMillFromSource(data.mill);
+
     setFormData(prev => ({
       ...prev,
       form: data.form ?? prev.form,
@@ -1074,7 +1110,7 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
       length: lenStr || prev.length,
       finish: finishVal !== '' ? finishVal : ' ',
       extendedFinish: extFinishVal !== '' ? extFinishVal : ' ',
-      mill: data.mill ?? prev.mill,
+      mill: millVal,
       heat: data.heat ?? prev.heat,
       location: data.location ?? prev.location,
       type: (data.type ?? data.inventory_type ?? prev.type) || prev.type,
@@ -1093,16 +1129,20 @@ const AddLineItemDialog: React.FC<AddLineItemDialogProps> = ({
     const tag = (tagNo ?? '').toString().trim();
     if (!tag) return;
 
-    const warehouse = locationData?.warehouse?.trim();
-    if (!warehouse) {
-      setError('Location warehouse is not available yet. Please wait and try again.');
+    const resolvedLocationId = location_id || locationId;
+    if (!resolvedLocationId) {
+      setError('Location is required to fetch by tag');
       return;
     }
+    const warehouse = locationData?.warehouse?.trim();
 
     setError(null);
     setLoading(prev => ({ ...prev, sysTag: true }));
     try {
-      const response = await servicesAPI.getProductByTag(tag, warehouse);
+      const response = await servicesAPI.getProductByTag(tag, {
+        warehouse,
+        location_id: resolvedLocationId,
+      });
       if (response.data?.multiple && response.data?.Records?.length) {
         setTagRecordsList(response.data.Records as TagRecord[]);
         setTagRecordsDialogOpen(true);

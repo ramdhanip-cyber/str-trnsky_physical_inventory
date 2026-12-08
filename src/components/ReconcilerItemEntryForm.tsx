@@ -324,9 +324,27 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
   const [validationWarnings, setValidationWarnings] = useState<{ [key: string]: string }>({});
   const [extFinishSegments, setExtFinishSegments] = useState<string[]>(['']);
   const pendingExtFinishSplit = useRef<string | null>(null);
+  /** When set, cascading mill-reset effects keep this mill instead of forcing '-'. */
+  const millFromTagRef = useRef<string | null>(null);
   const fieldRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
   const heatCache = useRef<Map<string, string[]>>(new Map());
   const [formResetKey, setFormResetKey] = useState(0);
+
+  const seedMillFromSource = (rawMill: unknown) => {
+    const millVal = (rawMill ?? '').toString().trim();
+    if (!millVal || millVal === '-') {
+      millFromTagRef.current = null;
+      return '-';
+    }
+    millFromTagRef.current = millVal;
+    setMillOptions((prev) => {
+      const next = prev.filter((o) => o !== millVal);
+      next.unshift(millVal);
+      if (!next.includes('-')) next.unshift('-');
+      return next;
+    });
+    return millVal;
+  };
 
   const [formOptions, setFormOptions] = useState<string[]>([]);
   const [gradeOptions, setGradeOptions] = useState<string[]>([]);
@@ -623,8 +641,23 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
         setFormData(prev => ({ ...prev, width: '0.00' }));
       }
       if (formFieldName === 'mill') {
-        const firstValid = options.find(opt => opt && opt !== ' ' && opt !== 'null');
-        if (firstValid) setFormData(prev => ({ ...prev, mill: firstValid }));
+        const preserved = millFromTagRef.current;
+        if (preserved && preserved !== '-') {
+          if (!options.includes(preserved)) options.unshift(preserved);
+          setFormData((prev) => ({ ...prev, mill: preserved }));
+          millFromTagRef.current = null;
+        } else {
+          setFormData((prev) => {
+            if (prev.mill && prev.mill !== '-' && prev.mill !== '') {
+              if (!options.includes(prev.mill)) options.unshift(prev.mill);
+              return prev;
+            }
+            const firstValid = options.find(
+              (opt) => opt && opt !== ' ' && opt !== 'null' && opt !== '-'
+            );
+            return firstValid ? { ...prev, mill: firstValid } : prev;
+          });
+        }
       }
       if (formFieldName !== 'width' && !options.includes(' ')) options.unshift(' ');
       if (cacheKey) heatCache.current.set(cacheKey, options);
@@ -763,7 +796,12 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
     } else {
       setHeatOptions([]);
     }
-    setFormData(prev => ({ ...prev, mill: '-' }));
+    setFormData((prev) => {
+      if (millFromTagRef.current) {
+        return { ...prev, mill: millFromTagRef.current };
+      }
+      return { ...prev, mill: '-' };
+    });
     return () => { if (timeoutId) clearTimeout(timeoutId); };
   }, [formData.form, formData.grade, formData.size, formData.finish, formData.extendedFinish, formData.width, formData.length]);
 
@@ -777,8 +815,20 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
         'mill'
       );
     } else {
-      setMillOptions([]);
-      setFormData(prev => ({ ...prev, mill: '-' }));
+      const preserved = millFromTagRef.current;
+      if (preserved && preserved !== '-') {
+        setMillOptions((prev) => {
+          const next = prev.filter((o) => o !== preserved);
+          next.unshift(preserved);
+          if (!next.includes('-')) next.unshift('-');
+          return next;
+        });
+        setFormData((prev) => ({ ...prev, mill: preserved }));
+        millFromTagRef.current = null;
+      } else {
+        setMillOptions([]);
+        setFormData((prev) => ({ ...prev, mill: '-' }));
+      }
     }
   }, [formData.heat, locationId]);
 
@@ -803,6 +853,8 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
       : NaN;
     const lengthFields = Number.isFinite(totalInches) ? lengthFieldsFromInches(totalInches) : null;
 
+    const millVal = seedMillFromSource(data.mill);
+
     setFormData(prev => ({
       ...prev,
       form: data.form ?? prev.form,
@@ -812,7 +864,7 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
       extendedFinish: extFinishVal !== '' ? extFinishVal : ' ',
       width: widthStr || prev.width,
       ...(lengthFields ?? {}),
-      mill: data.mill ?? prev.mill,
+      mill: millVal,
       heat: data.heat ?? prev.heat,
       location: data.location ?? prev.location,
       type: (data.type ?? data.inventory_type ?? prev.type) || prev.type,
@@ -828,11 +880,14 @@ const ReconcilerItemEntryForm: React.FC<ReconcilerItemEntryFormProps> = ({
     }
     setLoading(prev => ({ ...prev, tagFetch: true }));
     try {
-      if (!warehouse) {
-        showNotice('Location warehouse is not available yet. Please wait and try again.', 'error');
+      if (!locationId && !warehouse) {
+        showNotice('Location is required to fetch by tag', 'error');
         return;
       }
-      const response = await servicesAPI.getProductByTag(tag, warehouse);
+      const response = await servicesAPI.getProductByTag(tag, {
+        warehouse,
+        location_id: locationId,
+      });
       if (response.data?.multiple && response.data?.Records?.length) {
         setTagRecordsList(response.data.Records);
         setTagRecordsDialogOpen(true);

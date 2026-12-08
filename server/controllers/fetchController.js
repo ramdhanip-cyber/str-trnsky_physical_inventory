@@ -1192,12 +1192,28 @@ exports.remarksForms = async (req, res) => {
  */
 exports.getProductByTag = async (req, res) => {
   const tagNumber = (req.query.tag_number || "").toString().trim();
-  const warehouse = (req.query.warehouse || "").toString().trim();
+  let warehouse = (req.query.warehouse || "").toString().trim();
+  const locationId = (req.query.location_id || "").toString().trim();
   if (!tagNumber) {
     return res.status(400).json({ success: false, error: "tag_number is required" });
   }
+  // Resolve warehouse from st_locations when the counter page only knows the current location
+  if (!warehouse && locationId) {
+    try {
+      const locRes = await pool.query(
+        "SELECT warehouse FROM st_locations WHERE location_id = $1",
+        [locationId]
+      );
+      warehouse = (locRes.rows[0]?.warehouse || "").toString().trim();
+    } catch (lookupErr) {
+      console.error("Error looking up warehouse for location_id:", locationId, lookupErr);
+    }
+  }
   if (!warehouse) {
-    return res.status(400).json({ success: false, error: "warehouse is required" });
+    return res.status(400).json({
+      success: false,
+      error: "warehouse is required (pass warehouse or location_id so it can be read from st_locations)",
+    });
   }
   const escapedTag = tagNumber.replace(/'/g, "''");
   const escapedWarehouse = warehouse.replace(/'/g, "''");
@@ -1717,13 +1733,13 @@ exports.getLocationSummary = async (req, res) => {
         SELECT 
           l.location_id,
           l.location_desc,
-          COUNT(DISTINCT s.section_id) as total_sections,
-          COUNT(DISTINCT al.sub_location_id) as assigned_sections,
-          COUNT(DISTINCT CASE WHEN al.status = 'Count Completed' THEN al.sub_location_id END) as count_completed,
-          COUNT(DISTINCT CASE WHEN al.status = 'Completed' THEN al.sub_location_id END) as completed,
-          COUNT(DISTINCT CASE WHEN al.status = 'Assigned Checker' THEN al.sub_location_id END) as assigned_checker,
-          COUNT(DISTINCT CASE WHEN al.status = 'In Progress' THEN al.sub_location_id END) as in_progress,
-          COUNT(DISTINCT CASE WHEN al.status IS NULL OR al.status = 'No Status' THEN al.sub_location_id END) as no_status,
+          COUNT(DISTINCT s.section_id)::int as total_sections,
+          COUNT(DISTINCT al.sub_location_id)::int as assigned_sections,
+          COUNT(DISTINCT CASE WHEN al.status = 'Count Completed' THEN al.sub_location_id END)::int as count_completed,
+          COUNT(DISTINCT CASE WHEN al.status = 'Completed' THEN al.sub_location_id END)::int as completed,
+          COUNT(DISTINCT CASE WHEN al.status = 'Assigned Checker' THEN al.sub_location_id END)::int as assigned_checker,
+          COUNT(DISTINCT CASE WHEN al.status = 'In Progress' THEN al.sub_location_id END)::int as in_progress,
+          COUNT(DISTINCT CASE WHEN al.status IS NULL OR al.status = 'No Status' THEN al.sub_location_id END)::int as no_status,
           STRING_AGG(DISTINCT t.team_name, ', ') as team_names,
           STRING_AGG(DISTINCT su.user_name, ', ') as user_names,
           MIN(al.assigned_at) as assigned_at,
@@ -1750,9 +1766,13 @@ exports.getLocationSummary = async (req, res) => {
         user_names,
         assigned_at,
         competed_at,
-        CASE 
-          WHEN (count_completed = total_sections OR completed = total_sections OR assigned_checker = total_sections) 
-            AND total_sections > 0 THEN 'Count Completed'
+        -- Section-wise rollup: main status advances only when EVERY section
+        -- has that exact status. Mixed section statuses stay In Progress.
+        CASE
+          WHEN total_sections > 0 AND completed = total_sections THEN 'Completed'
+          WHEN total_sections > 0 AND assigned_checker = total_sections THEN 'Assigned Checker'
+          WHEN total_sections > 0 AND count_completed = total_sections THEN 'Count Completed'
+          WHEN total_sections > 0 AND in_progress = total_sections THEN 'In Progress'
           ELSE 'In Progress'
         END as overall_status
       FROM location_sections
