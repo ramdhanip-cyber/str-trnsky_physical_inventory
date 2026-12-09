@@ -2436,25 +2436,24 @@ exports.quickVerifyMarkedItem = async (req, res) => {
 
     // Use transaction_id from checker_sku_item if original_transaction_id not provided
     const txIdToUse = original_transaction_id || checkerSkuItem.transaction_id;
-    
-    if (!txIdToUse) {
-      await pool.query('ROLLBACK');
-      return res.status(400).json({ error: 'Original transaction ID not found in checker_sku_item' });
+
+    // 2. Get the original counter transaction when one exists (null for System Recheck items)
+    let originalTransaction = null;
+    if (txIdToUse) {
+      const getOriginalTxQuery = `
+        SELECT * FROM transactions WHERE transaction_id = $1 AND role = 'Counter'
+      `;
+      const originalTxResult = await pool.query(getOriginalTxQuery, [txIdToUse]);
+      if (originalTxResult.rows.length === 0) {
+        await pool.query('ROLLBACK');
+        return res.status(404).json({ error: 'Original counter transaction not found' });
+      }
+      originalTransaction = originalTxResult.rows[0];
     }
 
-    // 2. Get the original counter transaction
-    const getOriginalTxQuery = `
-      SELECT * FROM transactions WHERE transaction_id = $1 AND role = 'Counter'
-    `;
-    const originalTxResult = await pool.query(getOriginalTxQuery, [txIdToUse]);
-    
-    if (originalTxResult.rows.length === 0) {
-      await pool.query('ROLLBACK');
-      return res.status(404).json({ error: 'Original counter transaction not found' });
-    }
-
-    const originalTransaction = originalTxResult.rows[0];
-    const checkerCount = originalTransaction.qty; // checker_count = qty
+    const checkerCount = originalTransaction
+      ? originalTransaction.qty
+      : Number(checkerSkuItem.checker_count ?? checkerSkuItem.system_qty ?? checkerSkuItem.counted_qty ?? 0);
 
     // 3. Update checker_sku_item: set verified=true, verified_at, checker_count;
     //    clear prior reconciler approval so a new cycle can be approved again
@@ -2528,31 +2527,31 @@ exports.quickVerifyMarkedItem = async (req, res) => {
       RETURNING *
     `;
     const newCheckerTx = await pool.query(createCheckerTxQuery, [
-      originalTransaction.tag_id,
-      originalTransaction.form,
-      originalTransaction.grade,
-      originalTransaction.size,
-      originalTransaction.finish,
-      originalTransaction.ext_finish,
-      originalTransaction.width,
-      originalTransaction.length,
-      originalTransaction.count_type || 'piece',
-      originalTransaction.qty,
+      originalTransaction ? originalTransaction.tag_id : 0,
+      originalTransaction ? originalTransaction.form : checkerSkuItem.form,
+      originalTransaction ? originalTransaction.grade : checkerSkuItem.grade,
+      originalTransaction ? originalTransaction.size : checkerSkuItem.size,
+      originalTransaction ? originalTransaction.finish : checkerSkuItem.finish,
+      originalTransaction ? originalTransaction.ext_finish : checkerSkuItem.ext_finish,
+      originalTransaction ? originalTransaction.width : checkerSkuItem.width,
+      originalTransaction ? originalTransaction.length : checkerSkuItem.length,
+      (originalTransaction && originalTransaction.count_type) || 'piece',
+      checkerCount,
       checkerCount, // checker_count = qty
-      originalTransaction.location_id,
-      originalTransaction.section_id,
-      originalTransaction.team_id,
+      originalTransaction ? originalTransaction.location_id : checkerSkuItem.location_id,
+      originalTransaction ? originalTransaction.section_id : checkerSkuItem.section_id,
+      originalTransaction ? originalTransaction.team_id : null,
       checker_user_id,
       'Checker',
       true,
-      originalTransaction.mill,
-      originalTransaction.heat,
-      originalTransaction.type,
-      originalTransaction.remarks,
-      originalTransaction.location,
-      originalTransaction.sys_tag_no, // sys_tag_no must come from the original counter transaction
-      originalTransaction.page_number || null,
-      originalTransaction.serial_number || null
+      originalTransaction ? originalTransaction.mill : checkerSkuItem.mill,
+      originalTransaction ? originalTransaction.heat : checkerSkuItem.heat,
+      originalTransaction ? originalTransaction.type : checkerSkuItem.type,
+      originalTransaction ? originalTransaction.remarks : checkerSkuItem.quality,
+      originalTransaction ? originalTransaction.location : checkerSkuItem.location,
+      originalTransaction ? originalTransaction.sys_tag_no : null,
+      (originalTransaction && originalTransaction.page_number) || null,
+      (originalTransaction && originalTransaction.serial_number) || null
     ]);
 
     // Do not overwrite Counter qty on verify — reconciler Approve on Counter Review does that.
@@ -2627,37 +2626,42 @@ exports.editAndVerifyMarkedItem = async (req, res) => {
 
     // Use transaction_id from checker_sku_item if original_transaction_id not provided
     const txIdToUse = original_transaction_id || checkerSkuItem.transaction_id;
-    
-    if (!txIdToUse) {
-      await pool.query('ROLLBACK');
-      return res.status(400).json({ error: 'Original transaction ID not found in checker_sku_item' });
+
+    // 2. Get the original counter transaction when present (null for System Recheck items)
+    let originalTransaction = null;
+    if (txIdToUse) {
+      const getOriginalTxQuery = `
+        SELECT * FROM transactions WHERE transaction_id = $1 AND role = 'Counter'
+      `;
+      const originalTxResult = await pool.query(getOriginalTxQuery, [txIdToUse]);
+      if (originalTxResult.rows.length === 0) {
+        await pool.query('ROLLBACK');
+        return res.status(404).json({ error: 'Original counter transaction not found' });
+      }
+      originalTransaction = originalTxResult.rows[0];
     }
 
-    // 2. Get the original counter transaction
-    const getOriginalTxQuery = `
-      SELECT * FROM transactions WHERE transaction_id = $1 AND role = 'Counter'
-    `;
-    const originalTxResult = await pool.query(getOriginalTxQuery, [txIdToUse]);
-    
-    if (originalTxResult.rows.length === 0) {
-      await pool.query('ROLLBACK');
-      return res.status(404).json({ error: 'Original counter transaction not found' });
-    }
-
-    const originalTransaction = originalTxResult.rows[0];
-    
-    // Use edited checker_count if provided, otherwise use qty from original transaction
-    const finalCheckerCount = checker_count !== undefined ? checker_count : originalTransaction.qty;
+    // Use edited checker_count if provided, otherwise use qty from original transaction or checker_sku_item
+    const finalCheckerCount =
+      checker_count !== undefined
+        ? checker_count
+        : originalTransaction
+          ? originalTransaction.qty
+          : Number(checkerSkuItem.checker_count ?? checkerSkuItem.system_qty ?? checkerSkuItem.counted_qty ?? 0);
 
     // Length/width must stay in feet. Prefer explicit edited values (already converted by UI).
     const resolvedLength =
       length !== undefined && length !== null && String(length).trim() !== ''
         ? length
-        : originalTransaction.length;
+        : originalTransaction
+          ? originalTransaction.length
+          : checkerSkuItem.length;
     const resolvedWidth =
       width !== undefined && width !== null && String(width).trim() !== ''
         ? width
-        : originalTransaction.width;
+        : originalTransaction
+          ? originalTransaction.width
+          : checkerSkuItem.width;
 
     // 3. Update checker_sku_item with edited values and set verified=true;
     //    clear prior reconciler approval so a new cycle can be approved again
@@ -2767,22 +2771,25 @@ exports.editAndVerifyMarkedItem = async (req, res) => {
 
     // 6. Update existing Checker transaction for this tag_id if present,
     // otherwise create a new Checker transaction.
-    const findExistingCheckerTxQuery = `
-      SELECT transaction_id
-      FROM transactions
-      WHERE tag_id = $1
-        AND role = 'Checker'
-        AND location_id = $2
-      ORDER BY created_at DESC
-      LIMIT 1
-    `;
-    const existingCheckerTxResult = await pool.query(findExistingCheckerTxQuery, [
-      originalTransaction.tag_id,
-      originalTransaction.location_id
-    ]);
+    let existingCheckerTxResult = { rows: [] };
+    if (originalTransaction) {
+      const findExistingCheckerTxQuery = `
+        SELECT transaction_id
+        FROM transactions
+        WHERE tag_id = $1
+          AND role = 'Checker'
+          AND location_id = $2
+        ORDER BY created_at DESC
+        LIMIT 1
+      `;
+      existingCheckerTxResult = await pool.query(findExistingCheckerTxQuery, [
+        originalTransaction.tag_id,
+        originalTransaction.location_id
+      ]);
+    }
 
     let checkerTxRow;
-    if (existingCheckerTxResult.rows.length > 0) {
+    if (existingCheckerTxResult.rows.length > 0 && originalTransaction) {
       const existingCheckerTxId = existingCheckerTxResult.rows[0].transaction_id;
       const updateCheckerTxQuery = `
         UPDATE transactions
@@ -2850,31 +2857,31 @@ exports.editAndVerifyMarkedItem = async (req, res) => {
         RETURNING *
       `;
       const newCheckerTx = await pool.query(createCheckerTxQuery, [
-        originalTransaction.tag_id,
-        form || originalTransaction.form,
-        grade || originalTransaction.grade,
-        size || originalTransaction.size,
-        finish || originalTransaction.finish,
-        ext_finish || originalTransaction.ext_finish,
+        originalTransaction ? originalTransaction.tag_id : 0,
+        form || (originalTransaction ? originalTransaction.form : checkerSkuItem.form),
+        grade || (originalTransaction ? originalTransaction.grade : checkerSkuItem.grade),
+        size || (originalTransaction ? originalTransaction.size : checkerSkuItem.size),
+        finish || (originalTransaction ? originalTransaction.finish : checkerSkuItem.finish),
+        ext_finish || (originalTransaction ? originalTransaction.ext_finish : checkerSkuItem.ext_finish),
         resolvedWidth,
         resolvedLength,
-        originalTransaction.count_type || 'piece',
+        (originalTransaction && originalTransaction.count_type) || 'piece',
         totalQty,
         finalCheckerCount,
-        originalTransaction.location_id,
-        originalTransaction.section_id,
-        originalTransaction.team_id,
+        originalTransaction ? originalTransaction.location_id : checkerSkuItem.location_id,
+        originalTransaction ? originalTransaction.section_id : checkerSkuItem.section_id,
+        originalTransaction ? originalTransaction.team_id : null,
         checker_user_id,
         'Checker',
         true,
-        mill || originalTransaction.mill,
-        heat || originalTransaction.heat,
-        type || originalTransaction.type,
-        remarks || originalTransaction.remarks,
-        location || originalTransaction.location,
-        sys_tag_no || originalTransaction.sys_tag_no,
-        originalTransaction.page_number || null,
-        originalTransaction.serial_number || null
+        mill || (originalTransaction ? originalTransaction.mill : checkerSkuItem.mill),
+        heat || (originalTransaction ? originalTransaction.heat : checkerSkuItem.heat),
+        type || (originalTransaction ? originalTransaction.type : checkerSkuItem.type),
+        remarks || (originalTransaction ? originalTransaction.remarks : checkerSkuItem.quality),
+        location || (originalTransaction ? originalTransaction.location : checkerSkuItem.location),
+        sys_tag_no || (originalTransaction ? originalTransaction.sys_tag_no : null),
+        (originalTransaction && originalTransaction.page_number) || null,
+        (originalTransaction && originalTransaction.serial_number) || null
       ]);
       checkerTxRow = newCheckerTx.rows[0];
     }
@@ -2959,54 +2966,48 @@ exports.unverifyMarkedItem = async (req, res) => {
 
     // Use transaction_id from checker_sku_item if original_transaction_id not provided
     const txIdToUse = original_transaction_id || checkerSkuItem.transaction_id;
-    
-    if (!txIdToUse) {
-      await pool.query('ROLLBACK');
-      return res.status(400).json({ error: 'Original transaction ID not found in checker_sku_item' });
-    }
 
-    // 2. Get the original counter transaction to find its tag_id
-    const getOriginalTxQuery = `
-      SELECT tag_id FROM transactions WHERE transaction_id = $1 AND role = 'Counter' LIMIT 1
-    `;
-    const originalTxResult = await pool.query(getOriginalTxQuery, [txIdToUse]);
-    
+    // 2. Get the original counter transaction to find its tag_id (if one exists)
     let deletedCheckerTxId = null;
-    if (originalTxResult.rows.length > 0) {
-      const tagId = originalTxResult.rows[0].tag_id;
-      
-      // Find and delete the checker transaction (role = 'Checker' with same tag_id)
-      // If checker_user_id is provided, match it; otherwise delete the most recent one
-      let getCheckerTxQuery = '';
-      let checkerTxParams = [];
-      
-      if (checker_user_id) {
-        getCheckerTxQuery = `
-          SELECT transaction_id FROM transactions 
-          WHERE tag_id = $1
-            AND role = 'Checker'
-            AND counted_by = $2
-          ORDER BY created_at DESC
-          LIMIT 1
-        `;
-        checkerTxParams = [tagId, checker_user_id];
-      } else {
-        getCheckerTxQuery = `
-          SELECT transaction_id FROM transactions 
-          WHERE tag_id = $1
-            AND role = 'Checker'
-          ORDER BY created_at DESC
-          LIMIT 1
-        `;
-        checkerTxParams = [tagId];
-      }
-      
-      const checkerTxResult = await pool.query(getCheckerTxQuery, checkerTxParams);
-      
-      if (checkerTxResult.rows.length > 0) {
-        deletedCheckerTxId = checkerTxResult.rows[0].transaction_id;
-        const deleteCheckerTxQuery = `DELETE FROM transactions WHERE transaction_id = $1`;
-        await pool.query(deleteCheckerTxQuery, [deletedCheckerTxId]);
+    if (txIdToUse) {
+      const getOriginalTxQuery = `
+        SELECT tag_id FROM transactions WHERE transaction_id = $1 AND role = 'Counter' LIMIT 1
+      `;
+      const originalTxResult = await pool.query(getOriginalTxQuery, [txIdToUse]);
+
+      if (originalTxResult.rows.length > 0) {
+        const tagId = originalTxResult.rows[0].tag_id;
+        let getCheckerTxQuery = '';
+        let checkerTxParams = [];
+
+        if (checker_user_id) {
+          getCheckerTxQuery = `
+            SELECT transaction_id FROM transactions 
+            WHERE tag_id = $1
+              AND role = 'Checker'
+              AND counted_by = $2
+            ORDER BY created_at DESC
+            LIMIT 1
+          `;
+          checkerTxParams = [tagId, checker_user_id];
+        } else {
+          getCheckerTxQuery = `
+            SELECT transaction_id FROM transactions 
+            WHERE tag_id = $1
+              AND role = 'Checker'
+            ORDER BY created_at DESC
+            LIMIT 1
+          `;
+          checkerTxParams = [tagId];
+        }
+
+        const checkerTxResult = await pool.query(getCheckerTxQuery, checkerTxParams);
+
+        if (checkerTxResult.rows.length > 0) {
+          deletedCheckerTxId = checkerTxResult.rows[0].transaction_id;
+          const deleteCheckerTxQuery = `DELETE FROM transactions WHERE transaction_id = $1`;
+          await pool.query(deleteCheckerTxQuery, [deletedCheckerTxId]);
+        }
       }
     }
 
@@ -3135,9 +3136,87 @@ async function approveOneMarkedItem(checkerSkuItemId, approvedBy) {
 
   const counterTxId = checkerSkuItem.transaction_id;
   if (!counterTxId) {
-    const err = new Error('Original counter transaction ID missing on marked item');
-    err.status = 400;
-    throw err;
+    // System-only / never-counted item: create a new Counter transaction from checker values,
+    // link it on checker_sku_item.transaction_id, and mark reconciler_approved = true.
+    const latestCheckerTxRes = await pool.query(
+      `SELECT * FROM transactions
+       WHERE role = 'Checker'
+         AND location_id = $1
+         AND ($2::int IS NULL OR section_id = $2)
+         AND LOWER(COALESCE(form, '')) = LOWER(COALESCE($3, ''))
+         AND LOWER(COALESCE(grade, '')) = LOWER(COALESCE($4, ''))
+         AND LOWER(COALESCE(size, '')) = LOWER(COALESCE($5, ''))
+         AND LOWER(COALESCE(finish, '')) = LOWER(COALESCE($6, ''))
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [
+        checkerSkuItem.location_id,
+        checkerSkuItem.section_id || null,
+        checkerSkuItem.form || '',
+        checkerSkuItem.grade || '',
+        checkerSkuItem.size || '',
+        checkerSkuItem.finish || ''
+      ]
+    );
+    const checkerTx = latestCheckerTxRes.rows[0] || null;
+    const qtyToApply = Number(
+      checkerSkuItem.checker_count ??
+        (checkerTx ? checkerTx.qty : null) ??
+        checkerSkuItem.counted_qty ??
+        0
+    );
+
+    const createCounterTxRes = await pool.query(
+      `INSERT INTO transactions (
+         tag_id, form, grade, size, finish, ext_finish, width, length,
+         count_type, qty, checker_count, location_id, section_id, team_id,
+         counted_by, role, verified, mill, heat, type, remarks, location, sys_tag_no
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'Counter', true, $16, $17, $18, $19, $20, $21)
+       RETURNING transaction_id`,
+      [
+        (checkerTx && checkerTx.tag_id) || 0,
+        (checkerTx && checkerTx.form) || checkerSkuItem.form || '',
+        (checkerTx && checkerTx.grade) || checkerSkuItem.grade || '',
+        (checkerTx && checkerTx.size) || checkerSkuItem.size || '',
+        (checkerTx && checkerTx.finish) || checkerSkuItem.finish || '',
+        (checkerTx && checkerTx.ext_finish) ?? checkerSkuItem.ext_finish ?? null,
+        (checkerTx && checkerTx.width) ?? checkerSkuItem.width ?? null,
+        (checkerTx && checkerTx.length) ?? checkerSkuItem.length ?? null,
+        (checkerTx && checkerTx.count_type) || 'piece',
+        qtyToApply,
+        qtyToApply,
+        checkerSkuItem.location_id,
+        checkerSkuItem.section_id || (checkerTx && checkerTx.section_id) || null,
+        (checkerTx && checkerTx.team_id) || null,
+        approvedBy || (checkerTx && checkerTx.counted_by) || null,
+        (checkerTx && checkerTx.mill) ?? checkerSkuItem.mill ?? null,
+        (checkerTx && checkerTx.heat) ?? checkerSkuItem.heat ?? null,
+        (checkerTx && checkerTx.type) ?? checkerSkuItem.type ?? null,
+        (checkerTx && checkerTx.remarks) ?? checkerSkuItem.quality ?? null,
+        (checkerTx && checkerTx.location) ?? checkerSkuItem.location ?? null,
+        (checkerTx && checkerTx.sys_tag_no) || null
+      ]
+    );
+    const newCounterTxId = createCounterTxRes.rows[0].transaction_id;
+
+    await pool.query(
+      `UPDATE checker_sku_item
+       SET transaction_id = $1,
+           reconciler_approved = true,
+           reconciler_approved_at = CURRENT_TIMESTAMP,
+           reconciler_approved_by = $2
+       WHERE id = $3`,
+      [newCounterTxId, approvedBy || null, checkerSkuItemId]
+    );
+
+    return {
+      skipped: false,
+      checker_sku_item_id: checkerSkuItemId,
+      counter_transaction_id: newCounterTxId,
+      qty_applied: qtyToApply,
+      created_counter_tx: true
+    };
   }
 
   const originalTxResult = await pool.query(

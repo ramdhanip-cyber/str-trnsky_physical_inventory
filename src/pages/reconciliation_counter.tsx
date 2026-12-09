@@ -285,6 +285,16 @@ const ReconciliationCounterPage: React.FC = () => {
   const [comparisonResults, setComparisonResults] = useState<ComparisonResult[]>([]);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [markedItems, setMarkedItems] = useState<Set<string>>(new Set());
+  const [markedItemDetails, setMarkedItemDetails] = useState<Map<string, {
+    id: number;
+    verified: boolean;
+    checker_count: number | null;
+    system_qty: number;
+    status: string;
+    transaction_id: number | null;
+    section_id: number | null;
+  }>>(new Map());
+  const [recheckActionId, setRecheckActionId] = useState<number | null>(null);
   const [pendingAdjustmentCount, setPendingAdjustmentCount] = useState(0);
   // Filter states (kept for internal filtering logic, but UI removed)
   const [filterForm, setFilterForm] = useState<string | null>(null);
@@ -545,8 +555,17 @@ const ReconciliationCounterPage: React.FC = () => {
       const response = await servicesAPI.getMarkedItemsForChecking(location_id);
       if (response.data.success) {
         const markedSet = new Set<string>();
+        const detailsMap = new Map<string, {
+          id: number;
+          verified: boolean;
+          checker_count: number | null;
+          system_qty: number;
+          status: string;
+          transaction_id: number | null;
+          section_id: number | null;
+        }>();
         response.data.items.forEach((item: any) => {
-          // Only active recheck cycles show as Marked (approved cycles are done)
+          // Only active recheck cycles show as Marked / Awaiting approval (approved cycles are done)
           if (String(item.status || '').trim() === 'Checker Added') return;
           if (Boolean(item.reconciler_approved)) return;
 
@@ -567,8 +586,20 @@ const ReconciliationCounterPage: React.FC = () => {
             inv_quality: item.quality
           }, true);
           markedSet.add(key);
+          if (!detailsMap.has(key)) {
+            detailsMap.set(key, {
+              id: Number(item.id),
+              verified: Boolean(item.verified),
+              checker_count: item.checker_count != null ? Number(item.checker_count) : null,
+              system_qty: Number(item.system_qty || 0),
+              status: String(item.status || ''),
+              transaction_id: item.transaction_id != null ? Number(item.transaction_id) : null,
+              section_id: item.section_id != null ? Number(item.section_id) : null,
+            });
+          }
         });
         setMarkedItems(markedSet);
+        setMarkedItemDetails(detailsMap);
       }
     } catch (error) {
       console.error('Error fetching marked items:', error);
@@ -1747,6 +1778,8 @@ const ReconciliationCounterPage: React.FC = () => {
           const firstSection = comparison.sections && comparison.sections.length > 0 ? comparison.sections[0] : null;
           itemsToMark.push({
             ...base,
+            status: 'System Recheck',
+            length_is_inches: true,
             transaction_id: null,
             section_id: firstSection?.section_id || null,
           });
@@ -1989,9 +2022,51 @@ const ReconciliationCounterPage: React.FC = () => {
     });
   };
 
-  // Check if an item is marked for checking
-  const isItemMarked = (item: ReconciliationItem): boolean => {
-    const key = createComparisonKey({
+  // Approve a checker-verified recheck item and refresh compare
+  const handleApproveRecheck = async (checkerSkuItemId: number) => {
+    setRecheckActionId(checkerSkuItemId);
+    try {
+      const response = await servicesAPI.approveMarkedItem({
+        checker_sku_item_id: checkerSkuItemId,
+      });
+      if (response.data?.success) {
+        enqueueSnackbar(response.data.message || 'Checker result approved', { variant: 'success' });
+        await fetchMarkedItems();
+        await performComparison();
+      } else {
+        enqueueSnackbar(response.data?.error || 'Failed to approve item', { variant: 'error' });
+      }
+    } catch (error: any) {
+      console.error('Error approving recheck item:', error);
+      enqueueSnackbar(error?.response?.data?.error || 'Failed to approve item', { variant: 'error' });
+    } finally {
+      setRecheckActionId(null);
+    }
+  };
+
+  // Send a checker-verified item back for another recheck cycle
+  const handleSendBackRecheck = async (checkerSkuItemId: number) => {
+    setRecheckActionId(checkerSkuItemId);
+    try {
+      const response = await servicesAPI.unverifyMarkedItem({
+        checker_sku_item_id: checkerSkuItemId,
+      });
+      if (response.data?.success) {
+        enqueueSnackbar('Item sent back to checker for recheck', { variant: 'info' });
+        await fetchMarkedItems();
+      } else {
+        enqueueSnackbar(response.data?.error || 'Failed to send item back', { variant: 'error' });
+      }
+    } catch (error: any) {
+      console.error('Error sending item back for recheck:', error);
+      enqueueSnackbar(error?.response?.data?.error || 'Failed to send item back', { variant: 'error' });
+    } finally {
+      setRecheckActionId(null);
+    }
+  };
+
+  const getMarkedItemKey = (item: ReconciliationItem): string =>
+    createComparisonKey({
       prd_tag_no: item.prd_tag_no || item.tag_no,
       form: item.form,
       grade: item.grade,
@@ -2006,7 +2081,14 @@ const ReconciliationCounterPage: React.FC = () => {
       inv_type: item.inv_type,
       inv_quality: item.inv_quality
     });
-    return markedItems.has(key);
+
+  // Check if an item is marked for checking
+  const isItemMarked = (item: ReconciliationItem): boolean => {
+    return markedItems.has(getMarkedItemKey(item));
+  };
+
+  const getMarkedItemDetail = (item: ReconciliationItem) => {
+    return markedItemDetails.get(getMarkedItemKey(item)) || null;
   };
 
   const toggleCombinedRow = (rowKey: string) => {
@@ -3058,10 +3140,12 @@ const ReconciliationCounterPage: React.FC = () => {
                   const getHoverBackgroundColor = () => getReconRowBackground(status, 'hover');
                   const getOddRowBackgroundColor = () => getReconRowBackground(status, 'odd');
 
-                  // Check if checkbox should be shown (only for items with counted quantity)
-                  const showCheckbox = comparison && comparison.countedQuantity > 0;
+                  // Allow selecting any compared row (including system-only items) for recheck
+                  const showCheckbox = Boolean(comparison);
                   const isSelected = selectedItems.has(itemKey);
                   const isMarked = isItemMarked(item);
+                  const markedDetail = getMarkedItemDetail(item);
+                  const isAwaitingApproval = Boolean(markedDetail?.verified);
 
                   const rowKey = `${item.prd_tag_no || item.tag_no || index}-${filterTagNumber || ''}-${filterForm || ''}-${filterGrade || ''}-${filterSize || ''}-${filterStatus || ''}`;
                   const showCombinedDropdown = Boolean(comparison?.combinedItems && comparison.combinedItems.length > 1);
@@ -3088,7 +3172,7 @@ const ReconciliationCounterPage: React.FC = () => {
                         }}
                       >
                         <TableCell>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
                             {showCheckbox ? (
                               <Checkbox
                                 checked={isSelected}
@@ -3097,7 +3181,7 @@ const ReconciliationCounterPage: React.FC = () => {
                                 color="primary"
                               />
                             ) : null}
-                            {isMarked && (
+                            {isMarked && !isAwaitingApproval && (
                               <Chip
                                 label="Marked"
                                 size="small"
@@ -3108,6 +3192,44 @@ const ReconciliationCounterPage: React.FC = () => {
                                   fontWeight: 600
                                 }}
                               />
+                            )}
+                            {isAwaitingApproval && markedDetail && (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+                                <Chip
+                                  label={
+                                    markedDetail.checker_count != null
+                                      ? `Awaiting approval (Checker: ${formatNumber(markedDetail.checker_count)})`
+                                      : 'Awaiting approval'
+                                  }
+                                  size="small"
+                                  color="warning"
+                                  sx={{
+                                    height: 20,
+                                    fontSize: '0.65rem',
+                                    fontWeight: 600
+                                  }}
+                                />
+                                <Button
+                                  size="small"
+                                  variant="contained"
+                                  color="success"
+                                  disabled={recheckActionId === markedDetail.id}
+                                  onClick={() => handleApproveRecheck(markedDetail.id)}
+                                  sx={{ minWidth: 0, px: 1, py: 0.1, fontSize: '0.65rem', textTransform: 'none' }}
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  color="warning"
+                                  disabled={recheckActionId === markedDetail.id}
+                                  onClick={() => handleSendBackRecheck(markedDetail.id)}
+                                  sx={{ minWidth: 0, px: 1, py: 0.1, fontSize: '0.65rem', textTransform: 'none' }}
+                                >
+                                  Send back
+                                </Button>
+                              </Box>
                             )}
                           </Box>
                         </TableCell>

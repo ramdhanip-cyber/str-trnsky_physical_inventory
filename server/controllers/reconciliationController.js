@@ -1178,7 +1178,48 @@ exports.markItemsForRecheck = async (req, res) => {
           }
         }
 
-        // Check existing checker_sku_item rows for this Counter transaction + section
+        // System-only rows (no Counter tx): resolve a valid section_id for this location
+        // so the item appears on the Checker page, convert ERP length (inches -> feet) when flagged,
+        // and mark with status 'System Recheck'.
+        if (!item.transaction_id) {
+          if (!item.section_id && location_id) {
+            try {
+              const secRes = await pool.query(
+                `SELECT sub_location_id AS section_id
+                 FROM assigned_locations
+                 WHERE location_id = $1 AND sub_location_id IS NOT NULL
+                 ORDER BY id ASC
+                 LIMIT 1`,
+                [location_id]
+              );
+              if (secRes.rows[0]?.section_id) {
+                item.section_id = secRes.rows[0].section_id;
+              } else {
+                const fallbackSec = await pool.query(
+                  `SELECT section_id FROM st_sections WHERE location_id = $1 ORDER BY section_id ASC LIMIT 1`,
+                  [location_id]
+                );
+                if (fallbackSec.rows[0]?.section_id) {
+                  item.section_id = fallbackSec.rows[0].section_id;
+                }
+              }
+            } catch (secErr) {
+              console.warn('Could not resolve default section_id for system recheck item:', secErr.message);
+            }
+          }
+
+          if (item.length_is_inches && item.length != null && String(item.length).trim() !== '') {
+            const inches = parseFloat(String(item.length));
+            if (Number.isFinite(inches)) {
+              item.length = Number((inches / 12).toFixed(4));
+            }
+          }
+
+          item.status = 'System Recheck';
+        }
+
+        // Check existing checker_sku_item rows for this Counter transaction + section,
+        // or by SKU + section for system-only rows (transaction_id IS NULL)
         let existingPending = null;
         let existingAwaitingApprove = null;
         let existingApprovedRows = [];
@@ -1206,6 +1247,47 @@ exports.markItemsForRecheck = async (req, res) => {
                  AND section_id = $3
                ORDER BY created_at DESC, id DESC`,
               [location_id, item.transaction_id, item.section_id]
+            );
+          }
+
+          existingPending = checkResult.rows.find((row) => !row.verified) || null;
+          existingAwaitingApprove =
+            checkResult.rows.find((row) => row.verified && !row.reconciler_approved) || null;
+          existingApprovedRows = checkResult.rows.filter(
+            (row) => row.verified && row.reconciler_approved
+          );
+        } else if (!item.transaction_id && item.section_id) {
+          let checkResult;
+          try {
+            checkResult = await pool.query(
+              `SELECT id, verified, COALESCE(reconciler_approved, false) AS reconciler_approved, created_at
+               FROM checker_sku_item
+               WHERE location_id = $1
+                 AND section_id = $2
+                 AND transaction_id IS NULL
+                 AND LOWER(COALESCE(form, '')) = LOWER(COALESCE($3, ''))
+                 AND LOWER(COALESCE(grade, '')) = LOWER(COALESCE($4, ''))
+                 AND LOWER(COALESCE(size, '')) = LOWER(COALESCE($5, ''))
+                 AND LOWER(COALESCE(finish, '')) = LOWER(COALESCE($6, ''))
+               ORDER BY created_at DESC, id DESC`,
+              [location_id, item.section_id, item.form || '', item.grade || '', item.size || '', item.finish || '']
+            );
+          } catch (checkErr) {
+            if (!checkErr?.message?.includes('reconciler_approved')) {
+              throw checkErr;
+            }
+            checkResult = await pool.query(
+              `SELECT id, verified, false AS reconciler_approved, created_at
+               FROM checker_sku_item
+               WHERE location_id = $1
+                 AND section_id = $2
+                 AND transaction_id IS NULL
+                 AND LOWER(COALESCE(form, '')) = LOWER(COALESCE($3, ''))
+                 AND LOWER(COALESCE(grade, '')) = LOWER(COALESCE($4, ''))
+                 AND LOWER(COALESCE(size, '')) = LOWER(COALESCE($5, ''))
+                 AND LOWER(COALESCE(finish, '')) = LOWER(COALESCE($6, ''))
+               ORDER BY created_at DESC, id DESC`,
+              [location_id, item.section_id, item.form || '', item.grade || '', item.size || '', item.finish || '']
             );
           }
 
